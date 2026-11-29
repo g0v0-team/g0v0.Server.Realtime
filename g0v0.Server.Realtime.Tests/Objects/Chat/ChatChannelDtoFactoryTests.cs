@@ -29,10 +29,7 @@ public class ChatChannelDtoFactoryTests
         _userRepository.AddUser(new User { Id = 2, Username = "user2" });
         _userRepository.AddUser(new User { Id = 3, Username = "user3", IsBot = true });
         _relationshipRepository = new FakeRelationshipRepository();
-        string basePath = Path.Combine(Path.GetTempPath(), "g0v0-chat-dto-factory-tests", Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(Path.Combine(basePath, "config"));
-        File.WriteAllText(Path.Combine(basePath, "config", "general.json"), "{\"ServerUrl\":\"https://g0v0.example\"}");
-        _configManager = new ConfigManager(basePath);
+        _configManager = new ConfigManager(CreateConfigDirectory());
 
         _factory = new ChatChannelDtoFactory(_chatRepository, _userRepository, _relationshipRepository, _configManager);
     }
@@ -130,15 +127,23 @@ public class ChatChannelDtoFactoryTests
     [Test]
     public async Task CreatePublicChannelListAsync_ShouldReportTheConfiguredMessageLengthLimit()
     {
+        // A non-default limit is what separates "reads the configuration" from
+        // "hard-codes the default", so the fixture configures one explicitly.
+        const int configuredLimit = 1234;
+        ChatChannelDtoFactory factory = new(
+            _chatRepository,
+            _userRepository,
+            _relationshipRepository,
+            new ConfigManager(CreateConfigDirectory($"{{\"MessageLengthLimit\":{configuredLimit}}}")));
         ChatChannel channel = await _chatRepository.CreateChannelAsync("#osu", "The official osu! channel.", ChannelType.Public);
 
-        IReadOnlyList<ChatChannelDto> channels = await _factory.CreatePublicChannelListAsync(1);
+        IReadOnlyList<ChatChannelDto> channels = await factory.CreatePublicChannelListAsync(1);
 
         ChatChannelDto listed = channels.Single(candidate => candidate.ChannelId == channel.ChannelId);
 
         Assert.Multiple(() =>
         {
-            Assert.That(listed.MessageLengthLimit, Is.EqualTo(ChatConfig.DefaultMessageLengthLimit));
+            Assert.That(listed.MessageLengthLimit, Is.EqualTo(configuredLimit));
             Assert.That(listed.CurrentUserAttributes, Is.Null);
             Assert.That(listed.LastReadId, Is.Null);
         });
@@ -188,5 +193,24 @@ public class ChatChannelDtoFactoryTests
 
         Assert.That(dto.CurrentUserAttributes!.CanMessage, Is.False);
         Assert.That(dto.CurrentUserAttributes.CanMessageError, Is.EqualTo(ChatPmStartChecker.BlockedMessage));
+    }
+
+    /// <summary>
+    /// Creates an isolated configuration directory: <c>general.json</c> plus an
+    /// optional <c>chat.json</c>.
+    /// </summary>
+    /// <param name="chatJson">The content of <c>chat.json</c>, or <see langword="null"/> to omit it.</param>
+    /// <returns>The base path of the configuration.</returns>
+    private static string CreateConfigDirectory(string? chatJson = null)
+    {
+        string basePath = Path.Combine(Path.GetTempPath(), "g0v0-chat-dto-factory-tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(basePath, "config"));
+        File.WriteAllText(Path.Combine(basePath, "config", "general.json"), "{\"ServerUrl\":\"https://g0v0.example\"}");
+        if (chatJson != null)
+        {
+            File.WriteAllText(Path.Combine(basePath, "config", "chat.json"), chatJson);
+        }
+
+        return basePath;
     }
 }
