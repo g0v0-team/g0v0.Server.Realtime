@@ -21,12 +21,15 @@ WORKDIR /src/g0v0.Server.Realtime/g0v0.Server.Realtime
 RUN dotnet publish ./g0v0.Server.Realtime.csproj -c $BUILD_CONFIGURATION -o /app/publish /p:UseAppHost=false
 
 # Trim unneeded artifacts BEFORE copying to the runtime image, so the image stays small:
-# - runtimes/ ships native binaries for every OS/architecture (~470 MB); the server only needs the managed linux-x64 runtime.
+# - runtimes/ ships native binaries for every OS/architecture (~470 MB); the server only needs
+#   g0v0.Imaging for linux-x64 and linux-arm64 (used by osu.Framework.Imaging for screenshot uploads).
 # - osu.Game.Resources.dll is the full osu! game resource pack (~126 MB), not needed by the headless server.
 # - satellite culture resource assemblies, debug symbols and XML docs are not needed at runtime.
-RUN rm -rf /app/publish/runtimes \
+RUN find /app/publish/runtimes -mindepth 1 -maxdepth 1 -type d ! -name linux-x64 ! -name linux-arm64 -exec rm -rf {} + \
+    && find /app/publish/runtimes -type f ! -name libg0v0.Imaging.so -delete \
+    && find /app/publish/runtimes -type d -empty -delete \
     && rm -f /app/publish/osu.Game.Resources.dll \
-    && find /app/publish -maxdepth 1 -mindepth 1 -type d ! -name config ! -name rulesets ! -name storage -exec rm -rf {} + \
+    && find /app/publish -maxdepth 1 -mindepth 1 -type d ! -name config ! -name rulesets ! -name storage ! -name runtimes -exec rm -rf {} + \
     && rm -f /app/publish/*.pdb /app/publish/*.xml
 
 # Runtime stage
