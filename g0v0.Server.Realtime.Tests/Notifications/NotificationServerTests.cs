@@ -201,7 +201,7 @@ public class NotificationServerTests
         TestPlayer player = new(1, _playerManager);
         await _server.Connect(player);
 
-        Assert.DoesNotThrowAsync(async () => await _server.Ack(player));
+        await Assert.DoesNotThrowAsync(() => _server.Ack(player));
     }
 
     [Test]

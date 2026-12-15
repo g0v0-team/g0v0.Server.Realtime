@@ -102,7 +102,7 @@ public class TeamVersusMatchControllerTests : MultiplayerTestBase
 
         Realtime.Objects.Rooms.IRoom? room = Hub.GetRoom(RoomId);
         Assert.That(room, Is.Not.Null);
-        Assert.That(room!.Users, Is.All.Matches<MultiplayerRoomUser>(u => (u.MatchState as TeamVersusUserState)?.TeamID == 0));
+        Assert.That(room!.Users, Is.All.Matches<MultiplayerRoomUser>(u => u is { MatchState: TeamVersusUserState { TeamID: 0 } }));
 
         // all new users should be joined to team 1 to balance the user counts.
         for (int i = 7; i < 12; i++)

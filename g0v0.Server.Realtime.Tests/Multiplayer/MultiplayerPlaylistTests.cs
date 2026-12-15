@@ -81,7 +81,7 @@ public class MultiplayerPlaylistTests : MultiplayerTestBase
                      ? [0, 1, 2, 3]
                      : Array.Empty<int>())
         {
-            Assert.DoesNotThrowAsync(async () => await Hub.AddPlaylistItem(new MultiplayerPlaylistItem
+            await Assert.DoesNotThrowAsync(async () => await Hub.AddPlaylistItem(new MultiplayerPlaylistItem
             {
                 BeatmapID = 1234,
                 BeatmapChecksum = "checksum",
