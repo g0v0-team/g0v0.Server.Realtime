@@ -73,17 +73,28 @@ public class NotificationsController(INotificationRepository notificationReposit
     public async Task<IActionResult> MarkRead([FromBody] MarkNotificationsReadRequest? request)
     {
         int currentUserId = HttpContext.GetUserId();
-        IReadOnlyList<NotificationIdentityParameter> entries = request?.Notifications ?? [];
-        List<int> notificationIds = entries
+        List<int> notificationIds = (request?.Notifications ?? [])
             .Where(entry => entry.Id.HasValue)
             .Select(entry => entry.Id!.Value)
             .Distinct()
             .ToList();
 
-        if (request?.Notifications == null)
+        // The web frontend always send an empty array for notifications, and it should also be considered.
+        if (notificationIds.Count == 0)
         {
             foreach (NotificationIdentityParameter identity in request?.Identities ?? [])
             {
+                // An identity without any filter would resolve to every existing
+                // notification; only the per-user unread filter keeps it from
+                // wiping the whole inbox.
+                if (identity.Category == null
+                    && identity.ObjectType == null
+                    && identity.ObjectId == null
+                    && identity.Id == null)
+                {
+                    continue;
+                }
+
                 IReadOnlyList<string> names = identity.Category == null
                     ? []
                     : NotificationCategories.NamesInCategory(identity.Category);
