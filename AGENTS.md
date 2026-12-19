@@ -113,10 +113,10 @@ SignalR specifics:
   `ChatServer` plus osu-web's chat model): per-user connections live in memory, membership/read markers and channels'
   `last_message_id` are persisted through `IChatRepository` (`chat_user_channels`, `chat_channels`), public channel
   activity lives in the Redis sorted set `chat:channel:{channelId}` behind `IRankedCache`
-  (`Caching/IRankedCache.cs`, 60 second window refreshed by `POST /chat/ack`), and `message_throttle:{userId}:{PM|PUBLIC}`
-  enforces the rate limit. Chat limits come from the optional `config/chat.json` (`ChatConfig` in the Realtime root). It
-  never touches SignalR — it broadcasts by calling `IPlayer.OnNewMessage`, `OnChannelJoin`, `OnChannelLeave`,
-  `OnUserSilent` and `OnNewNotification`.
+  (`Caching/IRankedCache.cs`, `ChatConfig.ActivityTimeoutSeconds` window refreshed by `POST /chat/ack`), and
+  `message_throttle:{userId}:{PM|PUBLIC}` enforces the rate limit. Chat limits come from the optional `config/chat.json`
+  (`ChatConfig` in the Realtime root). It never touches SignalR — it broadcasts by calling `IPlayer.OnNewMessage`,
+  `OnChannelJoin`, `OnChannelLeave`, `OnUserSilent` and `OnNewNotification`.
 - Chat semantics follow osu-web: `addUser` only announces a join when it inserts a row or unhides one, `removeUser`
   hides PM/announcement rows instead of deleting them, a new message updates `last_message_id`, marks the sender's row
   read and unhides the channel, and read markers never move backwards. Broadcast scopes mirror `ChatMessageEvent`:
@@ -140,7 +140,11 @@ SignalR specifics:
   plus the sender compact, as in osu-web's `ChatChannelEvent`/`ChatMessageEvent`. WebSocket frames use Newtonsoft.Json
   with a snake_case naming policy, as do IPC payloads and the MVC JSON pipeline (`AddNewtonsoftJson`); the shared
   `Json/RealtimeJson.cs` holds the serializer settings. Chat events are gated behind the client's
-  `chat.start`/`chat.end` messages.
+  `chat.start`/`chat.end` messages. While a connection has chat active the listener acknowledges the player's public
+  channels on `chat.start` and re-acknowledges them every `ActivityTimeoutSeconds / 3` (clamped to 5–60 s), so a client
+  that never calls `POST /chat/ack` still lands in the public-channel receivers. Treat this as a safety net, not as the
+  protocol: lazer keeps its own 60 s keepalive and the web frontend sends one as well, both simply refreshing the same
+  marker.
 - `RoomManager.EnsureRoomChannelAsync` creates the `mp_{roomId}` channel through `IChatRepository` and writes the ID back
   with `IRoomRepository.UpdateRoomChannelId`; rooms add/remove their members through the notification server instead of
   IPC, so any test that creates a room needs `IChatRepository` in its scope factory.
