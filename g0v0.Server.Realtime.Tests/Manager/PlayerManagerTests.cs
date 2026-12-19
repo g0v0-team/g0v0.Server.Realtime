@@ -204,8 +204,7 @@ public class PlayerManagerTests
         List<bool> presence = GetPresenceNotices(transport.Payloads);
         Assert.Multiple(() =>
         {
-            Assert.That(presence, Is.Not.Empty);
-            Assert.That(presence[^1], Is.True);
+            Assert.That(presence, Is.EqualTo([true, false, true]));
             Assert.That(manager.GetPlayer<TestPlayer>(1, "test"), Is.SameAs(replacement));
         });
     }

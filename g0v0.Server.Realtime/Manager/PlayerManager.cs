@@ -36,7 +36,7 @@ public class PlayerManager(
 
     private readonly Dictionary<(int, string), IPlayer> _pendingPlayers = new();
 
-    private readonly Dictionary<(int, string), SemaphoreSlim> _presencePublishLocks = new();
+    private readonly Dictionary<(int, string), PresencePublishGate> _presencePublishGates = new();
 
     // source (watcher) -> target (watched)
     private readonly Dictionary<IPlayer, HashSet<IPlayer>> _playerWatching = new();
@@ -666,18 +666,29 @@ public class PlayerManager(
     private static (int PlayerId, string PlayerServer) PlayerIdentity(IPlayer player) =>
         (player.PlayerId, player.Server);
 
-    private SemaphoreSlim GetPresencePublishLock((int PlayerId, string PlayerServer) identity)
+    private PresencePublishGate AcquirePresencePublishGate((int PlayerId, string PlayerServer) identity)
     {
         lock (_lock)
         {
-            if (_presencePublishLocks.TryGetValue(identity, out SemaphoreSlim? gate))
+            if (!_presencePublishGates.TryGetValue(identity, out PresencePublishGate? gate))
             {
-                return gate;
+                gate = new PresencePublishGate();
+                _presencePublishGates.Add(identity, gate);
             }
 
-            gate = new SemaphoreSlim(1, 1);
-            _presencePublishLocks[identity] = gate;
+            gate.ReferenceCount++;
             return gate;
+        }
+    }
+
+    private void ReleasePresencePublishGate((int PlayerId, string PlayerServer) identity, PresencePublishGate gate)
+    {
+        lock (_lock)
+        {
+            if (--gate.ReferenceCount == 0)
+            {
+                _presencePublishGates.Remove(identity);
+            }
         }
     }
 
@@ -691,24 +702,41 @@ public class PlayerManager(
     private async Task PublishCurrentPresenceAsync(IPlayer player)
     {
         (int PlayerId, string PlayerServer) identity = PlayerIdentity(player);
-        SemaphoreSlim gate = GetPresencePublishLock(identity);
-        await gate.WaitAsync();
+        PresencePublishGate gate = AcquirePresencePublishGate(identity);
         try
         {
-            bool isOnline;
-            lock (_lock)
+            await gate.Semaphore.WaitAsync();
+            try
             {
-                isOnline = _players.ContainsKey(identity);
-            }
+                bool isOnline;
+                lock (_lock)
+                {
+                    isOnline = _players.ContainsKey(identity);
+                }
 
-            await ipcClient.SendNoticeAsync(
-                ServerIdentify.Lazer,
-                "user_online_status_changed",
-                new { user_id = player.PlayerId, is_online = isOnline });
+                await ipcClient.SendNoticeAsync(
+                    ServerIdentify.Lazer,
+                    "user_online_status_changed",
+                    new { user_id = player.PlayerId, is_online = isOnline });
+            }
+            finally
+            {
+                gate.Semaphore.Release();
+            }
         }
         finally
         {
-            gate.Release();
+            ReleasePresencePublishGate(identity, gate);
         }
+    }
+
+    /// <summary>
+    /// A per-identity presence notice gate that is removed once no caller owns or waits on it.
+    /// </summary>
+    private sealed class PresencePublishGate
+    {
+        public SemaphoreSlim Semaphore { get; } = new(1, 1);
+
+        public int ReferenceCount { get; set; }
     }
 }
