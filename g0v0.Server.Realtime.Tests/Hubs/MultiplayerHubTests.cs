@@ -379,7 +379,7 @@ public class MultiplayerHubTests
 
         // Without a manual lock, team changes remain allowed during gameplay
         // (aligned with the reference, which only checks State.Locked).
-        Assert.DoesNotThrowAsync(async () => await guest.Hub.SendMatchRequest(new ChangeTeamRequest { TeamID = 0 }));
+        await Assert.DoesNotThrowAsync(() => guest.Hub.SendMatchRequest(new ChangeTeamRequest { TeamID = 0 }));
 
         // A manually locked room rejects team changes even outside gameplay.
         await host.Hub.AbortMatch();
@@ -886,7 +886,7 @@ public class MultiplayerHubTests
         edit.AllowedMods = hardRock;
         await host.Hub.EditPlaylistItem(edit);
 
-        Assert.DoesNotThrowAsync(async () => await guest.Hub.ChangeUserMods(hardRock));
+        await Assert.DoesNotThrowAsync(() => guest.Hub.ChangeUserMods(hardRock));
 
         string[] expectedAcronyms = ["HR"];
         Assert.That(room.Users.First(u => u.UserID == 2).Mods.Select(m => m.Acronym), Is.EqualTo(expectedAcronyms));
@@ -959,7 +959,7 @@ public class MultiplayerHubTests
         await host.Hub.EditPlaylistItem(freestyle);
 
         // A freestyle item allows any ruleset selection.
-        Assert.DoesNotThrowAsync(async () => await guest.Hub.ChangeUserStyle(beatmapId: null, 3));
+        await Assert.DoesNotThrowAsync(() => guest.Hub.ChangeUserStyle(beatmapId: null, 3));
         Assert.That(room.Users.First(u => u.UserID == 2).RulesetId, Is.EqualTo(3));
     }
 

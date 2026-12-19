@@ -87,7 +87,7 @@ public class SyncAlignmentTests : MultiplayerTestBase
         await Hub.JoinRoom(RoomId);
 
         // A team-versus request sent to a head-to-head room is silently ignored.
-        Assert.DoesNotThrowAsync(async () => await Hub.SendMatchRequest(new ChangeTeamRequest { TeamID = 0 }));
+        await Assert.DoesNotThrowAsync(() => Hub.SendMatchRequest(new ChangeTeamRequest { TeamID = 0 }));
     }
 
     [Test]
@@ -103,7 +103,7 @@ public class SyncAlignmentTests : MultiplayerTestBase
         room.Users.First(u => u.UserID == UserId2).Role = MultiplayerRoomUserRole.Referee;
 
         SetUserContext(ContextUser2);
-        Assert.DoesNotThrowAsync(async () => await Hub.ChangeSettings(new MultiplayerRoomSettings
+        await Assert.DoesNotThrowAsync(async () => await Hub.ChangeSettings(new MultiplayerRoomSettings
         {
             Name = "referee renamed",
             MatchType = OsuMatchType.HeadToHead,
@@ -130,7 +130,7 @@ public class SyncAlignmentTests : MultiplayerTestBase
         room.Users.First(u => u.UserID == UserId2).Role = MultiplayerRoomUserRole.Referee;
 
         SetUserContext(ContextUser2);
-        Assert.DoesNotThrowAsync(async () => await Hub.AbortMatch());
+        await Assert.DoesNotThrowAsync(() => Hub.AbortMatch());
         Assert.That(room.Users.All(u => u.State == MultiplayerUserState.Idle), Is.True);
     }
 
@@ -178,7 +178,7 @@ public class SyncAlignmentTests : MultiplayerTestBase
         int otherTeam = currentTeam == 0 ? 1 : 0;
 
         SetUserContext(ContextUser);
-        Assert.DoesNotThrowAsync(async () => await Hub.SendMatchRequest(new ChangeTeamRequest { TeamID = otherTeam }));
+        await Assert.DoesNotThrowAsync(() => Hub.SendMatchRequest(new ChangeTeamRequest { TeamID = otherTeam }));
         Assert.That(((TeamVersusUserState)room.Users.First(u => u.UserID == UserId).MatchState!).TeamID, Is.EqualTo(otherTeam));
     }
 

@@ -81,7 +81,7 @@ public class RoomSettingsTests : MultiplayerTestBase
 
         Receiver.Verify(r => r.UserStateChanged(UserId, MultiplayerUserState.Ready), Times.Once);
         Receiver.Verify(r => r.UserStateChanged(UserId2, MultiplayerUserState.Ready), Times.Once);
-        Assert.That(room!.Users, Is.All.Matches<MultiplayerRoomUser>(u => u.State == MultiplayerUserState.Ready));
+        Assert.That(room!.Users, Is.All.Matches<MultiplayerRoomUser>(u => u is { State: MultiplayerUserState.Ready }));
 
         SetUserContext(ContextUser);
         await Hub.ChangeSettings(testSettings);
@@ -91,7 +91,7 @@ public class RoomSettingsTests : MultiplayerTestBase
 
         Receiver.Verify(r => r.UserStateChanged(UserId, MultiplayerUserState.Idle), Times.Once);
         Receiver.Verify(r => r.UserStateChanged(UserId2, MultiplayerUserState.Idle), Times.Once);
-        Assert.That(room!.Users, Is.All.Matches<MultiplayerRoomUser>(u => u.State == MultiplayerUserState.Idle));
+        Assert.That(room!.Users, Is.All.Matches<MultiplayerRoomUser>(u => u is { State: MultiplayerUserState.Idle }));
 
         // Check that both users start gameplay - the second user also starts despite being in an idle state.
         SetUserContext(ContextUser);

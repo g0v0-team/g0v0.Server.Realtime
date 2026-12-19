@@ -295,7 +295,7 @@ public class SpectatorHubTests
     {
         await _environment.ConnectAsync(3, "connection-3");
 
-        Assert.ThrowsAsync<InvalidOperationException>(async () => await _environment.CurrentHub.SendFrameDataV2(100, CreateFrameDataBundle(1000)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _environment.CurrentHub.SendFrameDataV2(100, CreateFrameDataBundle(1000)));
     }
 
     [Test]
@@ -332,7 +332,7 @@ public class SpectatorHubTests
     {
         await _environment.ConnectAsync(3, "connection-3");
 
-        Assert.ThrowsAsync<InvalidOperationException>(async () => await _environment.CurrentHub.EndPlaySessionV2(100, SpectatedUserState.Passed));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _environment.CurrentHub.EndPlaySessionV2(100, SpectatedUserState.Passed));
     }
 
     [Test]

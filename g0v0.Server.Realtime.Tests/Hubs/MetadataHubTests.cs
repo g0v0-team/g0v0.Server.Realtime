@@ -93,7 +93,7 @@ public class MetadataHubTests
         environment.RoomRepository.Setup(repository => repository.GetRoom(42, ServerIdentify.Realtime)).ThrowsAsync(new InvalidOperationException());
         TestHubHandle watcher = await environment.ConnectAsync(10, "watcher");
 
-        Assert.ThrowsAsync<InvalidOperationException>(() => watcher.Hub.BeginWatchingMultiplayerRoom(42));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => watcher.Hub.BeginWatchingMultiplayerRoom(42));
         await environment.RoomMetadataService.NotifyScoreProcessedAsync(99);
 
         Assert.That(watcher.GroupManager.RemovedGroups, Does.Contain(("watcher", MetadataHub.MultiplayerRoomWatchersGroup(42))));
