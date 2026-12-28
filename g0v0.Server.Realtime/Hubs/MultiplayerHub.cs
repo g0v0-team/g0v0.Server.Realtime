@@ -83,6 +83,8 @@ public class MultiplayerHub(
     /// Advertise no matchmaking pools until matchmaking has a server implementation.
     /// Clients query this immediately after connecting, even outside a multiplayer room.
     /// </summary>
+    /// <param name="type">The requested matchmaking pool type.</param>
+    /// <returns>An empty pool array because matchmaking is not available.</returns>
     public Task<MatchmakingPool[]> GetMatchmakingPoolsOfType(MatchmakingPoolType type)
         => Task.FromResult(Array.Empty<MatchmakingPool>());
 
