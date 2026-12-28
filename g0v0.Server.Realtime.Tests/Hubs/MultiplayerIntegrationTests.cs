@@ -22,6 +22,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using NUnit.Framework;
 using osu.Game.Online;
+using osu.Game.Online.Matchmaking;
 using osu.Game.Online.Multiplayer;
 using osu.Game.Online.Multiplayer.MatchTypes.TeamVersus;
 using osu.Game.Online.Rooms;
@@ -95,6 +96,19 @@ public class MultiplayerIntegrationTests
     public void TearDown()
     {
         _server.Dispose();
+    }
+
+    [TestCase(MatchmakingPoolType.RankedPlay)]
+    [TestCase(MatchmakingPoolType.QuickPlay)]
+    public async Task GetMatchmakingPoolsOfType_BeforeJoiningRoom_ReturnsEmptyArray(MatchmakingPoolType type)
+    {
+        await using HubConnection connection = await ConnectAsync(1);
+
+        MatchmakingPool[] pools = await connection.InvokeAsync<MatchmakingPool[]>(
+            nameof(IMatchmakingServer.GetMatchmakingPoolsOfType),
+            type);
+
+        Assert.That(pools, Is.Empty);
     }
 
     [Test]

@@ -13,6 +13,7 @@ using Microsoft.Extensions.Primitives;
 using Newtonsoft.Json;
 using osu.Game.Online;
 using osu.Game.Online.API;
+using osu.Game.Online.Matchmaking;
 using osu.Game.Online.Multiplayer;
 using osu.Game.Online.Multiplayer.Countdown;
 using osu.Game.Online.Rooms;
@@ -77,6 +78,13 @@ public class MultiplayerHub(
 
         await base.OnDisconnectedAsync(exception);
     }
+
+    /// <summary>
+    /// Advertise no matchmaking pools until matchmaking has a server implementation.
+    /// Clients query this immediately after connecting, even outside a multiplayer room.
+    /// </summary>
+    public Task<MatchmakingPool[]> GetMatchmakingPoolsOfType(MatchmakingPoolType type)
+        => Task.FromResult(Array.Empty<MatchmakingPool>());
 
     /// <inheritdoc />
     public async Task<MultiplayerRoom> CreateRoom(MultiplayerRoom room)
