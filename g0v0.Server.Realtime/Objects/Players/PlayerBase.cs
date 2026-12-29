@@ -187,7 +187,7 @@ public abstract class PlayerBase(int playerId, IPlayerFacade facade, PlayerState
 
         try
         {
-            shouldBroadcastEnd = scoreToken == null || scoreToken == State.ScoreTokens.LastOrDefault();
+            shouldBroadcastEnd = scoreToken == null || (State.ScoreTokens.Count > 0 && scoreToken == State.ScoreTokens[^1]);
 
             if (scoreToken != null)
             {

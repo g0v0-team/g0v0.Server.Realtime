@@ -396,6 +396,7 @@ public class SpectatorHub(
             return;
         }
 
+        await access.EnsureOwnsTokenAsync(playerId, scoreToken.Value, state.BeatmapID.Value, Context.ConnectionAborted);
         Common.Database.Models.Beatmap? beatmap = await beatmapRepository.GetByIdAsync(state.BeatmapID.Value);
         if (beatmap != null)
         {

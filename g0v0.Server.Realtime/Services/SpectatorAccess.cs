@@ -38,4 +38,22 @@ public sealed class SpectatorAccess(DbContext context)
             throw new UserBlockedException();
         }
     }
+
+    /// <summary>
+    /// Ensures the replay token belongs to the authenticated player and requested beatmap.
+    /// </summary>
+    /// <param name="userId">The authenticated player.</param>
+    /// <param name="scoreToken">The token issued at play start.</param>
+    /// <param name="beatmapId">The beatmap being played.</param>
+    /// <param name="cancellationToken">The connection cancellation token.</param>
+    /// <returns>A task that completes when the token is valid.</returns>
+    public async Task EnsureOwnsTokenAsync(int userId, long scoreToken, int beatmapId, CancellationToken cancellationToken)
+    {
+        if (!await context.Set<ScoreToken>().AnyAsync(
+            token => token.Id == scoreToken && token.UserId == userId && token.BeatmapId == beatmapId,
+            cancellationToken))
+        {
+            throw new InvalidStateException("Incorrect score token supplied.");
+        }
+    }
 }

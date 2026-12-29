@@ -114,7 +114,9 @@ public class SpectatorHubTests
         await _environment.ConnectAsync(3, "connection-3");
         LazerPlayer player = _environment.PlayerManager.GetPlayer<LazerPlayer>(3)!;
 
-        await _environment.CurrentHub.BeginPlaySession(100, new SpectatorState
+        _environment.Database.ScoreTokens.Add(new ScoreToken { Id = 404, UserId = 3, BeatmapId = 404 });
+        await _environment.Database.SaveChangesAsync();
+        await _environment.CurrentHub.BeginPlaySession(404, new SpectatorState
         {
             RulesetID = 0,
             BeatmapID = 404,
@@ -526,6 +528,49 @@ public class SpectatorHubTests
         });
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task RejectedTokenCannotAffectAnotherPlayersReplay(bool useV2)
+    {
+        TestHubHandle owner = await _environment.ConnectAsync(3, "owner");
+        TestHubHandle other = await _environment.ConnectAsync(9, "other");
+        _environment.UserRepository.SetUsername(3, "Owner");
+        _environment.BeatmapRepository.SetBeatmap(new DbBeatmap { Id = 42, Checksum = "checksum" });
+        SpectatorState state = new() { RulesetID = 0, BeatmapID = 42, State = SpectatedUserState.Playing };
+        await owner.Hub.BeginPlaySessionV2(100, state);
+        await owner.Hub.SendFrameDataV2(100, CreateFrameDataBundle(1234));
+
+        await Assert.ThrowsAsync<InvalidStateException>(() => useV2
+            ? other.Hub.BeginPlaySessionV2(100, state)
+            : other.Hub.BeginPlaySession(100, state));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => other.Hub.SendFrameDataV2(100, CreateFrameDataBundle(9)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => other.Hub.EndPlaySessionV2(100, SpectatedUserState.Quit));
+        Assert.That((await _environment.ScoreBuffer.DequeueAsync(100))!.ScoreInfo.TotalScore, Is.EqualTo(1234));
+    }
+
+    [Test]
+    public async Task InvalidEndDoesNotClearTokenlessSession()
+    {
+        TestHubHandle handle = await _environment.ConnectAsync(3, "player");
+        SpectatorState state = new() { RulesetID = 0, BeatmapID = 42, State = SpectatedUserState.Playing };
+        await handle.Hub.BeginPlaySessionV2(scoreToken: null, state);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => handle.Hub.EndPlaySessionV2(0, SpectatedUserState.Quit));
+        Assert.That(_environment.PlayerManager.GetPlayer<LazerPlayer>(3)!.State.SpectatorState, Is.SameAs(state));
+    }
+
+    [TestCase(100, 43)]
+    [TestCase(999, 42)]
+    public async Task UnknownOrMismatchedTokenDoesNotStartSession(long token, int beatmapId)
+    {
+        TestHubHandle handle = await _environment.ConnectAsync(3, "player");
+        SpectatorState state = new() { RulesetID = 0, BeatmapID = beatmapId, State = SpectatedUserState.Playing };
+
+        await Assert.ThrowsAsync<InvalidStateException>(() => handle.Hub.BeginPlaySessionV2(token, state));
+        Assert.That(_environment.PlayerManager.GetPlayer<LazerPlayer>(3)!.State.ScoreTokens, Is.Empty);
+        Assert.That(_environment.BeatmapRepository.Lookups, Is.Zero);
+    }
+
     [Test]
     public async Task StartWatchingUser_WhenTargetIsOnline_ShouldRegisterWatcherAndNotifyTarget()
     {
@@ -597,6 +642,11 @@ public class SpectatorHubTests
                 "{\"SaveReplays\":false,\"ReplayUploaderConcurrency\":0}");
 
             Database.Users.AddRange(new User { Id = 3, Username = "Player", PwBcrypt = string.Empty }, new User { Id = 9, Username = "Watcher", PwBcrypt = string.Empty });
+            foreach (int token in new[] { 100, 101, 102, 200, 1234, 5678 })
+            {
+                Database.ScoreTokens.Add(new ScoreToken { Id = token, UserId = 3, BeatmapId = 42 });
+            }
+
             Database.SaveChanges();
             ConfigManager = new ConfigManager(BasePath);
             UserRepository = new FakeUserRepository();
