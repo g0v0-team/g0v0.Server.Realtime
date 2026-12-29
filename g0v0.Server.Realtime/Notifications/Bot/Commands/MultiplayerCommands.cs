@@ -101,7 +101,8 @@ public sealed class MultiplayerCommands(
     /// those boundaries when it exceeds the message length limit.
     /// </summary>
     private const string HelpText = "Available !mp commands:\n"
-                                    + "Room: !mp make <name>, !mp close, !mp settings\n"
+                                    + "Room: !mp make [--type=head_to_head|team_versus] [--queue=mode] <name>, !mp close, !mp settings\n"
+                                    + "Queue: !mp queue <host_only|all_players|all_players_round_robin>\n"
                                     + "Settings: !mp name <title>, !mp password [password], !mp size <size>, !mp set <0|2>\n"
                                     + "Slots: !mp lock, !mp unlock, !mp move <username> <slot>, !mp team <username> <red|blue>\n"
                                     + "Players: !mp host <username>, !mp invite <username>, !mp kick <username>, !mp ban <username>\n"
@@ -236,6 +237,7 @@ public sealed class MultiplayerCommands(
             "password" => SetPasswordAsync(room, args),
             "size" => SetRoomSizeAsync(room, args),
             "set" => SetMatchTypeAsync(room, args),
+            "queue" => SetQueueModeAsync(room, args),
             "lock" => SetLockStateAsync(room, senderId, locked: true),
             "unlock" => SetLockStateAsync(room, senderId, locked: false),
             "host" => TransferHostAsync(room, args),
@@ -265,7 +267,46 @@ public sealed class MultiplayerCommands(
     /// <returns>The reply text.</returns>
     private async Task<string?> MakeRoomAsync(int senderId, string[] args)
     {
-        string name = string.Join(' ', args).Trim();
+        OsuMatchType matchType = OsuMatchType.HeadToHead;
+        QueueMode queueMode = QueueMode.HostOnly;
+        int index = 0;
+        while (index < args.Length)
+        {
+            const string typePrefix = "--type=";
+            const string queuePrefix = "--queue=";
+            string option = args[index];
+            if (option.StartsWith(typePrefix, StringComparison.Ordinal))
+            {
+                switch (option[typePrefix.Length..])
+                {
+                    case "head_to_head":
+                        matchType = OsuMatchType.HeadToHead;
+                        break;
+                    case "team_versus":
+                        matchType = OsuMatchType.TeamVersus;
+                        break;
+                    default:
+                        return "Match type must be head_to_head or team_versus.";
+                }
+            }
+            else if (option.StartsWith(queuePrefix, StringComparison.Ordinal))
+            {
+                if (ParseQueueMode(option[queuePrefix.Length..]) is not { } mode)
+                {
+                    return "Queue mode must be host_only, all_players or all_players_round_robin.";
+                }
+
+                queueMode = mode;
+            }
+            else
+            {
+                break;
+            }
+
+            index++;
+        }
+
+        string name = string.Join(' ', args.Skip(index)).Trim();
         if (name.Length == 0)
         {
             return "Usage: !mp make <name>";
@@ -283,7 +324,8 @@ public sealed class MultiplayerCommands(
             Settings =
             {
                 Name = name,
-                MatchType = OsuMatchType.HeadToHead,
+                MatchType = matchType,
+                QueueMode = queueMode,
                 MaxParticipants = DefaultRoomSize,
             },
         };
@@ -444,6 +486,27 @@ public sealed class MultiplayerCommands(
         settings.MatchType = matchType;
         await room.ChangeRoomSettings(settings);
         return $"Team mode updated to {GetMatchTypeName(matchType)}.";
+    }
+
+    private static QueueMode? ParseQueueMode(string mode) => mode switch
+    {
+        "host_only" => QueueMode.HostOnly,
+        "all_players" => QueueMode.AllPlayers,
+        "all_players_round_robin" => QueueMode.AllPlayersRoundRobin,
+        _ => null,
+    };
+
+    private static async Task<string?> SetQueueModeAsync(IRoom room, string[] args)
+    {
+        if (args.Length != 1 || ParseQueueMode(args[0]) is not { } mode)
+        {
+            return "Usage: !mp queue <host_only|all_players|all_players_round_robin>";
+        }
+
+        MultiplayerRoomSettings settings = CloneSettings(room.Settings);
+        settings.QueueMode = mode;
+        await room.ChangeRoomSettings(settings);
+        return $"Queue mode updated to {args[0]}.";
     }
 
     /// <summary>

@@ -501,6 +501,11 @@ public abstract class RoomBase : IRoom
             throw new InvalidStateException("Invalid match type selected.");
         }
 
+        if (!Enum.IsDefined(newSettings.QueueMode))
+        {
+            throw new InvalidStateException("Invalid queue mode selected.");
+        }
+
         if (newSettings.MaxParticipants is < 2 or > MaxParticipantsLimit)
         {
             throw new InvalidStateException($"Max participants must be between 2 and {MaxParticipantsLimit}.");

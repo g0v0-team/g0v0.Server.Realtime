@@ -77,6 +77,11 @@ public class RoomManager(
         using IServiceScope scope = scopeFactory.CreateScope();
         IRoomRepository roomRepository = scope.ServiceProvider.GetRequiredService<IRoomRepository>();
 
+        if (!Enum.IsDefined(room.Settings.QueueMode))
+        {
+            throw new InvalidStateException("Invalid queue mode selected.");
+        }
+
         // Validate the playlist items' mods before persisting the room.
         if (roomFacade.RulesetManager != null)
         {

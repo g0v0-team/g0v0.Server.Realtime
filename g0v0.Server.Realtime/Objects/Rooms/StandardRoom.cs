@@ -84,6 +84,7 @@ public abstract class StandardRoom : RoomBase
         // playlist item exists by duplicating the current item.
         if (queueModeChanged
             && Settings.QueueMode == QueueMode.HostOnly
+            && Playlist.Count > 0
             && Playlist.All(item => item.Expired))
         {
             await AddPlaylistItemInternal(CurrentItem.Clone(), CurrentItem.OwnerID);

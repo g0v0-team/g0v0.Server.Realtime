@@ -298,6 +298,36 @@ public class MultiplayerCommandsTests : MultiplayerTestBase
     }
 
     [Test]
+    public async Task MakeAndChangeQueueModePreservesMatchTypeAndName()
+    {
+        string? reply = await _commands.HandleAsync(new BotCommandContext(
+            UserId,
+            0,
+            ChannelType.Public,
+            ["make", "--type=team_versus", "--queue=all_players_round_robin", "Grand", "Finals"]));
+        Assert.That(reply, Does.Contain("Created room"));
+        IRoom room = RoomManager.GetAllRooms().Single();
+        Assert.That(room.Settings.QueueMode, Is.EqualTo(QueueMode.AllPlayersRoundRobin));
+        await RunAsync(room, UserId, "queue", "host_only");
+        Assert.That(room.Settings.QueueMode, Is.EqualTo(QueueMode.HostOnly));
+        await RunAsync(room, UserId, "queue", "all_players");
+        Assert.That(room.Settings.QueueMode, Is.EqualTo(QueueMode.AllPlayers));
+        Assert.That(room.Settings.MatchType, Is.EqualTo(OsuMatchType.TeamVersus));
+        Assert.That(room.Settings.Name, Is.EqualTo("Grand Finals"));
+        Assert.That(await RunAsync(room, UserId2, "queue", "host_only"), Is.EqualTo(PermissionDenied));
+        Assert.That(await RunAsync(room, UserId, "queue", "99"), Does.StartWith("Usage:"));
+        Assert.That(room.Settings.QueueMode, Is.EqualTo(QueueMode.AllPlayers));
+    }
+
+    [TestCase("--type=ranked_play")]
+    [TestCase("--queue=invalid")]
+    public async Task MakeRejectsUnsupportedOptions(string option)
+    {
+        await _commands.HandleAsync(new BotCommandContext(UserId, 0, ChannelType.Public, ["make", option, "Finals"]));
+        Assert.That(RoomManager.GetAllRooms(), Is.Empty);
+    }
+
+    [Test]
     public async Task HostBansUser()
     {
         IRoom room = await CreateRoomWithGuestAsync();
