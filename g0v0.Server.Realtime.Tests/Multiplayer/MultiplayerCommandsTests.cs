@@ -45,7 +45,7 @@ public class MultiplayerCommandsTests : MultiplayerTestBase
     {
         _beatmaps = new FakeBeatmapRepository();
         FakeMultiplayerScopeFactory scopeFactory = new(RoomRepository, _beatmaps, RelationshipRepository, UserRepository, ChatRepository);
-        _commands = new MultiplayerCommands(scopeFactory, RoomManager, EventDispatcher, RulesetManager);
+        _commands = new MultiplayerCommands(scopeFactory, RoomManager, RulesetManager);
         UserRepository!.AddUser(new User { Id = UserId, Username = "Host" });
         UserRepository.AddUser(new User { Id = UserId2, Username = "Guest" });
     }

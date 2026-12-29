@@ -268,9 +268,9 @@ public class RoomManager(
         }
     }
 
-    internal async Task<Beatmap?> GetBeatmapAsync(int beatmapId)
+    internal async Task<Beatmap?> GetBeatmapAsync(int beatmapId, IServiceScopeFactory? lookupScope = null)
     {
-        using IServiceScope scope = scopeFactory.CreateScope();
+        using IServiceScope scope = (lookupScope ?? scopeFactory).CreateScope();
         IBeatmapRepository? repository = scope.ServiceProvider.GetService<IBeatmapRepository>();
         if (repository == null || beatmapId <= 0)
         {
