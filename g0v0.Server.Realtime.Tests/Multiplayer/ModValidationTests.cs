@@ -19,6 +19,25 @@ namespace g0v0.Server.Realtime.Tests.Multiplayer;
 public class ModValidationTests : MultiplayerTestBase
 {
     [Test]
+    public async Task NonDefaultSettingsAreRejectedOnlyForFreeMods()
+    {
+        await Hub.JoinRoom(RoomId);
+        APIMod flashlight = new(new OsuModFlashlight { SizeMultiplier = { Value = 0.75f } });
+        MultiplayerPlaylistItem item = new()
+        {
+            ID = 1,
+            BeatmapChecksum = "checksum",
+            RulesetID = 0,
+            AllowedMods = [flashlight],
+        };
+
+        await AssertInvalidEdit(() => Hub.EditPlaylistItem(item));
+        item.AllowedMods = [];
+        item.RequiredMods = [flashlight];
+        await Hub.EditPlaylistItem(item);
+    }
+
+    [Test]
     public async Task CanAddIncompatibleAllowedModsCombination()
     {
         await Hub.JoinRoom(RoomId);

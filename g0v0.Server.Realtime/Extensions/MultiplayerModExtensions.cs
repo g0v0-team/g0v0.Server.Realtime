@@ -64,8 +64,13 @@ internal static class MultiplayerModExtensions
             throw new InvalidStateException($"Invalid free mods were selected: {string.Join(',', invalid!.Select(m => m.Acronym))}");
         }
 
+        if (allowedMods!.Exists(mod => !mod.UsesDefaultConfiguration))
+        {
+            throw new InvalidStateException("Cannot specify mod settings on free mods.");
+        }
+
         // Check aggregate combinations with each allowed mod individually.
-        if (allowedMods!.Exists(allowedMod => !ModUtils.CheckCompatibleSet(requiredMods!.Concat([allowedMod]), out invalid)))
+        if (allowedMods.Exists(allowedMod => !ModUtils.CheckCompatibleSet(requiredMods!.Concat([allowedMod]), out invalid)))
         {
             throw new InvalidStateException($"Invalid combination of required and allowed mods: {string.Join(',', invalid!.Select(m => m.Acronym))}");
         }
