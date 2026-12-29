@@ -31,11 +31,12 @@ public class ChangeRoomSettingsRequest
     [JsonPropertyName("type")]
     public MatchType? MatchType { get; set; }
 
+    // Upstream promises 128 slots here and 256 at creation. Only 16 made it through qualifiers.
     /// <summary>
     /// Gets or sets the new maximum number of participants.
     /// Pass <see langword="null"/> to keep the previous one.
     /// Pass 0 to remove the limit.
-    /// Pass a number in [2, 128] range to set that as the new limit.
+    /// Pass a value in the range [2, 16] to set the new limit.
     /// </summary>
     /// <seealso cref="MakeRoomRequest.MaxParticipants"/>
     [JsonPropertyName("max_participants")]
