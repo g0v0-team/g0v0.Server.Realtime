@@ -119,21 +119,19 @@ public sealed partial class RefereeHub(
             ],
         };
 
-        IRoom room = await Rooms.CreateTournamentRoom(definition, UserId);
-        await room.RoomLock.WaitAsync();
-        try
+        IRoom created = await Rooms.CreateTournamentRoom(definition, UserId);
+        return await Rooms.WithRoom(created.RoomId, async room =>
         {
-            return await Join(room);
-        }
-        catch
-        {
-            await room.Disband();
-            throw;
-        }
-        finally
-        {
-            room.RoomLock.Release();
-        }
+            try
+            {
+                return await Join(room);
+            }
+            catch
+            {
+                await room.Disband();
+                throw;
+            }
+        });
     }
 
     /// <inheritdoc />
