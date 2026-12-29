@@ -42,6 +42,31 @@ public class TeamVersusRoom : StandardRoom
         await Facade.EventDispatcher.PostMatchRoomStateChangedAsync(RoomId, MatchState);
     }
 
+    internal async Task ChangeUserTeam(MultiplayerRoomUser user, int teamId)
+    {
+        if (MatchState is not TeamVersusRoomState teamState)
+        {
+            throw new InvalidStateException("Room is not a team-versus room.");
+        }
+
+        if (teamState.Teams.TrueForAll(t => t.ID != teamId))
+        {
+            throw new InvalidStateException("Attempted to set team out of valid range.");
+        }
+
+        if (user.Role == MultiplayerRoomUserRole.Referee)
+        {
+            throw new InvalidStateException("Referees cannot join teams.");
+        }
+
+        if (user.MatchState is TeamVersusUserState userState)
+        {
+            userState.TeamID = teamId;
+        }
+
+        await Facade.EventDispatcher.PostMatchUserStateChangedAsync(RoomId, user.UserID, user.MatchState);
+    }
+
     /// <inheritdoc />
     protected override async Task HandleUserJoined(MultiplayerRoomUser user)
     {
@@ -72,22 +97,7 @@ public class TeamVersusRoom : StandardRoom
                     throw new InvalidStateException("Teams are currently locked.");
                 }
 
-                if (teamState.Teams.TrueForAll(t => t.ID != changeTeam.TeamID))
-                {
-                    throw new InvalidStateException("Attempted to set team out of valid range.");
-                }
-
-                if (user.Role == MultiplayerRoomUserRole.Referee)
-                {
-                    throw new InvalidStateException("Referees cannot join teams.");
-                }
-
-                if (user.MatchState is TeamVersusUserState userState)
-                {
-                    userState.TeamID = changeTeam.TeamID;
-                }
-
-                await Facade.EventDispatcher.PostMatchUserStateChangedAsync(RoomId, user.UserID, user.MatchState);
+                await ChangeUserTeam(user, changeTeam.TeamID);
                 break;
 
             default:

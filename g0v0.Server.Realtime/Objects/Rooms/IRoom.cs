@@ -135,6 +135,14 @@ public interface IRoom
     Task LeaveRoom(int userId);
 
     /// <summary>
+    /// Checks eligibility and messaging permissions and sends a room invitation.
+    /// </summary>
+    /// <param name="userId">The invited player.</param>
+    /// <param name="invitedBy">The inviter.</param>
+    /// <returns>The invitation task.</returns>
+    Task InvitePlayer(int userId, int invitedBy);
+
+    /// <summary>
     /// Kicks a user from the room.
     /// </summary>
     /// <param name="userId">The user to kick.</param>
