@@ -8,6 +8,7 @@ using g0v0.Server.Common.Extensions;
 using g0v0.Server.Common.Rulesets;
 using g0v0.Server.Realtime.Extensions;
 using g0v0.Server.Realtime.Hubs;
+using g0v0.Server.Realtime.Hubs.Referee;
 using g0v0.Server.Realtime.Json;
 using g0v0.Server.Realtime.Manager;
 using g0v0.Server.Realtime.Notifications;
@@ -173,7 +174,8 @@ public static class Program
             })
             .AddHubOptions<MetadataHub>(ConfigureClientHubOptions)
             .AddHubOptions<SpectatorHub>(ConfigureClientHubOptions)
-            .AddHubOptions<MultiplayerHub>(ConfigureClientHubOptions);
+            .AddHubOptions<MultiplayerHub>(ConfigureClientHubOptions)
+            .AddHubOptions<RefereeHub>(RefereeHub.ConfigureProtocol);
         builder.Services.AddSingleton<IUserIdProvider, JwtUserIdProvider>();
     }
 
@@ -208,6 +210,8 @@ public static class Program
         app.MapHub<MetadataHub>("/signalr/metadata");
         app.MapHub<SpectatorHub>("/signalr/spectator");
         app.MapHub<MultiplayerHub>("/signalr/multiplayer");
+
+        app.MapHub<RefereeHub>("/signalr/referee", options => options.AllowStatefulReconnects = true);
 
         app.UseWebSockets();
         app.Map("/notification-server", async context =>
