@@ -136,7 +136,7 @@ public class ScoreUploader : IDisposable
                 {
                     if (dbScore == null)
                     {
-                        _logger.LogError("Score upload timed out for token: {TokenId}", item.Token);
+                        _logger.LogDebug("Score upload timed out for token: {TokenId}", item.Token);
                     }
                     else
                     {

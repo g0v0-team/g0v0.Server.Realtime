@@ -77,6 +77,7 @@ public static class Program
         {
             builder.WebHost.UseSentry(options =>
             {
+                options.AddExceptionFilterForType<HubException>();
                 options.Dsn = realtimeConfig.Sentry.Dsn;
                 options.Environment = string.IsNullOrWhiteSpace(realtimeConfig.Sentry.Environment)
                     ? builder.Environment.EnvironmentName
