@@ -128,7 +128,7 @@ public abstract class RoomBase : IRoom
     /// <summary>
     /// Gets or sets the callback invoked when the room's match type changes.
     /// </summary>
-    public Func<OsuMatchType, Task>? OnMatchTypeChanged { get; set; }
+    public Func<OsuMatchType, Task<IRoom>>? OnMatchTypeChanged { get; set; }
 
     /// <summary>
     /// Executes the supplied operation with a scoped room repository.
@@ -601,17 +601,19 @@ public abstract class RoomBase : IRoom
             throw;
         }
 
+        RoomBase current = this;
         if (previousSettings.MatchType != newSettings.MatchType && OnMatchTypeChanged != null)
         {
-            await OnMatchTypeChanged(newSettings.MatchType);
+            // The replacement owns the new team and slot assignments. Publishing
+            // the old state afterwards would overwrite the snapshot on clients.
+            await StopAllCountdowns();
+            current = (RoomBase)await OnMatchTypeChanged(newSettings.MatchType);
         }
 
-        // Repoint PlaylistItemId in case the settings refer to a removed item.
-        await UpdateCurrentItem();
-
-        await HandleMatchStateSettingsChanged(previousSettings);
-        await HandleSettingsChanged(playlistItemChanged: false);
-        await UpdateRoomStateIfRequired();
+        await current.UpdateCurrentItem();
+        await current.HandleMatchStateSettingsChanged(previousSettings);
+        await current.HandleSettingsChanged(playlistItemChanged: false);
+        await current.UpdateRoomStateIfRequired();
     }
 
     /// <summary>

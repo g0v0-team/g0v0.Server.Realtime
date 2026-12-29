@@ -302,9 +302,11 @@ public class RoomManager(
 
         // Update the database record in place (type field only); the record
         // itself is not deleted and recreated.
-        MultiplayerRoomSettings updatedSettings = oldRoom.Settings;
-        updatedSettings.MatchType = newType;
-        await oldRoom.UpdateRoomSettings(updatedSettings);
+        if (oldRoom.Settings.MatchType != newType)
+        {
+            oldRoom.Settings.MatchType = newType;
+            await oldRoom.UpdateRoomSettings(oldRoom.Settings);
+        }
 
         // Build the new instance from the same database room (same id/settings).
         using IServiceScope scope = scopeFactory.CreateScope();

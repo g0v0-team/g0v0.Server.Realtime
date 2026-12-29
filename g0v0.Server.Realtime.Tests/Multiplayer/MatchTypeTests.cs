@@ -32,6 +32,17 @@ public class MatchTypeTests : MultiplayerTestBase
     }
 
     [Test]
+    public async Task ChangingTypeAndCapacityPublishesOnlyTheNewSlotAssignments()
+    {
+        await Hub.JoinRoom(RoomId);
+        Receiver.Invocations.Clear();
+        await Hub.ChangeSettings(new MultiplayerRoomSettings { MatchType = OsuMatchType.TeamVersus, MaxParticipants = 4 });
+
+        Receiver.Verify(r => r.MatchRoomStateChanged(It.Is<MatchRoomState>(state => !(state is TeamVersusRoomState))), Times.Never);
+        Assert.That(((TeamVersusRoomState)Hub.GetRoom(RoomId)!.MatchState!).Slots, Does.Contain(UserId));
+    }
+
+    [Test]
     public async Task MatchEventPropagatesToUsers()
     {
         await Hub.JoinRoom(RoomId);
