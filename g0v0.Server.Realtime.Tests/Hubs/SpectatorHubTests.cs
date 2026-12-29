@@ -4,6 +4,7 @@ using System.Collections.Concurrent;
 using g0v0.Server.Common.Communication;
 using g0v0.Server.Common.Configuration;
 using g0v0.Server.Common.Database.Models;
+using g0v0.Server.Common.Database.PostgreSQL;
 using g0v0.Server.Common.Database.Repository;
 using g0v0.Server.Common.Rulesets;
 using g0v0.Server.Common.Storage;
@@ -13,11 +14,13 @@ using g0v0.Server.Realtime.Objects.Players;
 using g0v0.Server.Realtime.Services;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NUnit.Framework;
 using osu.Game.Beatmaps;
+using osu.Game.Online.Multiplayer;
 using osu.Game.Online.Spectator;
 using osu.Game.Replays.Legacy;
 using osu.Game.Rulesets.Scoring;
@@ -496,6 +499,33 @@ public class SpectatorHubTests
         });
     }
 
+    [TestCase(3, 9, true)]
+    [TestCase(9, 3, true)]
+    [TestCase(3, 9, false)]
+    [TestCase(9, 3, false)]
+    public async Task DeniedWatchDoesNotSubscribeOrNotify(int source, int destination, bool blocked)
+    {
+        TestHubHandle target = await _environment.ConnectAsync(9, "target");
+        TestHubHandle watcher = await _environment.ConnectAsync(3, "watcher");
+        if (blocked)
+        {
+            _environment.Database.Relationships.Add(new Relationship { UserId = source, TargetId = destination, Type = RelationshipType.Block });
+        }
+        else
+        {
+            _environment.Database.Users.Local.Single(user => user.Id == source).IsActive = false;
+        }
+
+        await _environment.Database.SaveChangesAsync();
+        await Assert.ThrowsAsync(blocked ? typeof(UserBlockedException) : typeof(InvalidStateException), () => watcher.Hub.StartWatchingUser(9));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(_environment.PlayerManager.GetWatchingPlayers(_environment.PlayerManager.GetPlayer<LazerPlayer>(9)!), Is.Empty);
+            Assert.That(target.Recorder.StartedWatchingUsers, Is.Empty);
+        });
+    }
+
     [Test]
     public async Task StartWatchingUser_WhenTargetIsOnline_ShouldRegisterWatcherAndNotifyTarget()
     {
@@ -566,6 +596,8 @@ public class SpectatorHubTests
                 Path.Combine(BasePath, "config", "realtime.json"),
                 "{\"SaveReplays\":false,\"ReplayUploaderConcurrency\":0}");
 
+            Database.Users.AddRange(new User { Id = 3, Username = "Player", PwBcrypt = string.Empty }, new User { Id = 9, Username = "Watcher", PwBcrypt = string.Empty });
+            Database.SaveChanges();
             ConfigManager = new ConfigManager(BasePath);
             UserRepository = new FakeUserRepository();
             BeatmapRepository = new FakeBeatmapRepository();
@@ -597,6 +629,10 @@ public class SpectatorHubTests
                 new FakeStorageService());
             RulesetManager = new RulesetManager(BasePath);
         }
+
+        public PostgreSqlDbContext Database { get; } = new(new DbContextOptionsBuilder<PostgreSqlDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
+            .Options);
 
         public ConfigManager ConfigManager { get; }
 
@@ -639,6 +675,7 @@ public class SpectatorHubTests
                 RulesetManager,
                 ScoreUploader,
                 ScoreProcessedNotificationService,
+                new SpectatorAccess(Database),
                 NullLogger<SpectatorHub>.Instance,
                 ScopeFactory)
             {
@@ -654,6 +691,7 @@ public class SpectatorHubTests
 
         public void Dispose()
         {
+            Database.Dispose();
             ScoreUploader.Dispose();
             _serviceProvider.Dispose();
             _memoryCache.Dispose();

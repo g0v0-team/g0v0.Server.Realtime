@@ -116,6 +116,9 @@ public static class Program
         builder.Services.AddSingleton<MultiplayerRoomMetadataService>();
         builder.Services.AddSingleton<MultiplayerEventDispatcher>();
         builder.Services.AddSingleton<INotificationServer, NotificationServer>();
+        builder.Services.AddScoped(provider => new SpectatorAccess(generalConfig.UseLegacyDatabase
+            ? provider.GetRequiredService<MysqlDbContext>()
+            : provider.GetRequiredService<PostgreSqlDbContext>()));
         builder.Services.AddScoped<ChatPmStartChecker>();
         builder.Services.AddScoped<ChatChannelDtoFactory>();
         builder.Services.AddSingleton<IRoomFacade>(serviceProvider => new RoomFacade(

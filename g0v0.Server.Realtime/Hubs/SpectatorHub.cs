@@ -28,6 +28,7 @@ namespace g0v0.Server.Realtime.Hubs;
 /// <param name="rulesetManager">The ruleset manager.</param>
 /// <param name="scoreUploader">The score uploader.</param>
 /// <param name="scoreProcessedNotificationService">The score processed notification service.</param>
+/// <param name="access">The spectator permission checker.</param>
 /// <param name="logger">The logger.</param>
 /// <param name="scopeFactory">The service scope factory.</param>
 public class SpectatorHub(
@@ -40,6 +41,7 @@ public class SpectatorHub(
     RulesetManager rulesetManager,
     ScoreUploader scoreUploader,
     ScoreProcessedNotificationService scoreProcessedNotificationService,
+    SpectatorAccess access,
     ILogger<SpectatorHub> logger,
     IServiceScopeFactory scopeFactory)
     : LazerRealtimeHub<ISpectatorClient>(playerManager), ISpectatorServer
@@ -329,8 +331,6 @@ public class SpectatorHub(
     /// <inheritdoc />
     public async Task StartWatchingUser(int userId)
     {
-        // TODO: restricted check
-
         // FIXME: support users from different server.
         LazerPlayer player = GetPlayer();
         logger.LogInformation(
@@ -351,6 +351,7 @@ public class SpectatorHub(
             return;
         }
 
+        await access.EnsureCanWatchAsync(player.PlayerId, userId, Context.ConnectionAborted);
         await player.WatchPlayer(target);
     }
 
