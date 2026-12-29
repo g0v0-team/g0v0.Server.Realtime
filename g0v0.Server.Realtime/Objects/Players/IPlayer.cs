@@ -142,10 +142,10 @@ public interface IPlayer
     /// started scores identified by explicit score tokens.
     /// </summary>
     /// <param name="scoreToken">The score token associated with the started score, if any.</param>
-    /// <param name="score">The initial score object to buffer.</param>
+    /// <param name="score">The initial score to buffer, or null for tokenless play.</param>
     /// <param name="spectatorState">The spectator state describing the session.</param>
     /// <returns>A task representing the asynchronous operation.</returns>
-    Task BeingPlaying(long? scoreToken, Score score, SpectatorState spectatorState);
+    Task BeingPlaying(long? scoreToken, Score? score, SpectatorState spectatorState);
 
     /// <summary>
     /// Finishes a started score and potentially the player's spectator play session.

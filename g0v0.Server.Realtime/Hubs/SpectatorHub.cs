@@ -239,31 +239,8 @@ public class SpectatorHub(
 
     /// <inheritdoc/>
     [Obsolete("New clients should use BeginPlaySessionV2.")] // can remove method 20270102
-    public async Task BeginPlaySession(long? scoreToken, SpectatorState state)
-    {
-        int playerId = Context.GetUserId();
-        logger.LogInformation(
-            "Begin spectator play session requested by player {UserId}. ScoreToken: {ScoreToken}, RulesetId: {RulesetId}, BeatmapId: {BeatmapId}, State: {SpectatorState}.",
-            playerId,
-            scoreToken,
-            state.RulesetID,
-            state.BeatmapID,
-            state.State);
-
-        Score? score = await TryCreateScoreAsync(scoreToken, state);
-        if (score == null)
-        {
-            return;
-        }
-
-        await GetPlayer().BeingPlaying(scoreToken, score, state);
-        logger.LogInformation(
-            "Spectator play session started for player {UserId}. ScoreToken: {ScoreToken}, BeatmapId: {BeatmapId}, RulesetId: {RulesetId}.",
-            playerId,
-            scoreToken,
-            score.ScoreInfo.BeatmapInfo!.OnlineID,
-            score.ScoreInfo.Ruleset.OnlineID);
-    }
+    public Task BeginPlaySession(long? scoreToken, SpectatorState state)
+        => BeginSessionAsync(scoreToken, state);
 
     /// <summary>
     /// Begins a play session using the V2 spectator API, which supports multiple concurrent started scores
@@ -272,31 +249,8 @@ public class SpectatorHub(
     /// <param name="scoreToken">The score token associated with the started score, if any.</param>
     /// <param name="state">The state of gameplay.</param>
     /// <returns>A task representing the asynchronous operation.</returns>
-    public async Task BeginPlaySessionV2(long? scoreToken, SpectatorState state)
-    {
-        int playerId = Context.GetUserId();
-        logger.LogInformation(
-            "Begin spectator V2 play session requested by player {UserId}. ScoreToken: {ScoreToken}, RulesetId: {RulesetId}, BeatmapId: {BeatmapId}, State: {SpectatorState}.",
-            playerId,
-            scoreToken,
-            state.RulesetID,
-            state.BeatmapID,
-            state.State);
-
-        Score? score = await TryCreateScoreAsync(scoreToken, state);
-        if (score == null)
-        {
-            return;
-        }
-
-        await GetPlayer().BeingPlaying(scoreToken, score, state);
-        logger.LogInformation(
-            "Spectator V2 play session started for player {UserId}. ScoreToken: {ScoreToken}, BeatmapId: {BeatmapId}, RulesetId: {RulesetId}.",
-            playerId,
-            scoreToken,
-            score.ScoreInfo.BeatmapInfo!.OnlineID,
-            score.ScoreInfo.Ruleset.OnlineID);
-    }
+    public Task BeginPlaySessionV2(long? scoreToken, SpectatorState state)
+        => BeginSessionAsync(scoreToken, state);
 
     /// <inheritdoc/>
     [Obsolete("New clients should use SendFrameDataV2.")] // can remove method 20270102
@@ -425,38 +379,26 @@ public class SpectatorHub(
         return await userRepository.GetUsernameByIdAsync(userId);
     }
 
-    /// <summary>
-    /// Validates a spectator begin-play request and creates the initial score object to buffer.
-    /// </summary>
-    /// <param name="scoreToken">The score token associated with the request, if any.</param>
-    /// <param name="state">The state of gameplay.</param>
-    /// <returns>The created score, or <see langword="null"/> when the request is invalid.</returns>
-    private async Task<Score?> TryCreateScoreAsync(long? scoreToken, SpectatorState state)
+    private async Task BeginSessionAsync(long? scoreToken, SpectatorState state)
     {
         int playerId = Context.GetUserId();
-
-        if (state.RulesetID == null)
+        if (state.RulesetID == null || state.BeatmapID == null)
         {
-            logger.LogWarning(
-                "Ignoring spectator begin-play request from player {UserId} because RulesetId is missing. ScoreToken: {ScoreToken}.",
-                playerId,
-                scoreToken);
-            return null;
+            logger.LogWarning("Ignoring incomplete spectator session for player {UserId}.", playerId);
+            return;
         }
 
-        if (state.BeatmapID == null)
+        // Spectating without a score token needs no replay data or database lookups.
+        if (scoreToken == null)
         {
-            logger.LogWarning(
-                "Ignoring spectator begin-play request from player {UserId} because BeatmapId is missing. ScoreToken: {ScoreToken}.",
-                playerId,
-                scoreToken);
-            return null;
+            await GetPlayer().BeingPlaying(scoreToken: null, score: null, state);
+            return;
         }
 
         Common.Database.Models.Beatmap? beatmap = await beatmapRepository.GetByIdAsync(state.BeatmapID.Value);
         if (beatmap != null)
         {
-            return new Score
+            Score score = new()
             {
                 ScoreInfo = new ScoreInfo
                 {
@@ -475,6 +417,13 @@ public class SpectatorHub(
                     MaximumStatistics = state.MaximumStatistics
                 }
             };
+            await GetPlayer().BeingPlaying(scoreToken, score, state);
+            logger.LogInformation(
+                "Spectator session started for player {UserId}. BeatmapId: {BeatmapId}, RulesetId: {RulesetId}.",
+                playerId,
+                state.BeatmapID,
+                state.RulesetID);
+            return;
         }
 
         logger.LogWarning(
@@ -482,6 +431,5 @@ public class SpectatorHub(
             playerId,
             state.BeatmapID.Value,
             scoreToken);
-        return null;
     }
 }

@@ -205,7 +205,7 @@ public class ScoreProcessedNotificationServiceTests
         public Task<long> WaitForProcessedScoreAsync() =>
             _processedScoreCompletion.Task.WaitAsync(TimeSpan.FromSeconds(1));
 
-        public Task BeingPlaying(long? scoreToken, osuScore score, SpectatorState spectatorState) => Task.CompletedTask;
+        public Task BeingPlaying(long? scoreToken, osuScore? score, SpectatorState spectatorState) => Task.CompletedTask;
 
         public Task FinishPlaying(long? scoreToken, SpectatedUserState finalState) => Task.CompletedTask;
 

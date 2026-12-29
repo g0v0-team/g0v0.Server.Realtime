@@ -104,7 +104,7 @@ public abstract class PlayerBase(int playerId, IPlayerFacade facade, PlayerState
     public abstract Task OnScoreProcessed(long scoreId);
 
     /// <inheritdoc />
-    public async Task BeingPlaying(long? scoreToken, Score score, SpectatorState spectatorState)
+    public async Task BeingPlaying(long? scoreToken, Score? score, SpectatorState spectatorState)
     {
         if (spectatorState.RulesetID == null)
         {
@@ -116,10 +116,9 @@ public abstract class PlayerBase(int playerId, IPlayerFacade facade, PlayerState
             return;
         }
 
-        State.SpectatorState = spectatorState;
-
         if (scoreToken != null)
         {
+            ArgumentNullException.ThrowIfNull(score);
             if (!State.ScoreTokens.Contains(scoreToken.Value))
             {
                 // Read per call so hot-reloaded configuration takes effect without a restart.
@@ -153,6 +152,8 @@ public abstract class PlayerBase(int playerId, IPlayerFacade facade, PlayerState
                 await facade.ScoreBuffer.TryAddAsync(scoreToken.Value, score);
             }
         }
+
+        State.SpectatorState = spectatorState;
 
         // The ambient score token is kept in sync with the most recently started score.
         State.ScoreToken = scoreToken;

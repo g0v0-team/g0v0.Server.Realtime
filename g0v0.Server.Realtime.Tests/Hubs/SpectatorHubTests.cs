@@ -471,6 +471,31 @@ public class SpectatorHubTests
         });
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task TokenlessPlayDoesNotQueryRepositories(bool useV2)
+    {
+        TestHubHandle handle = await _environment.ConnectAsync(3, "player");
+        SpectatorState state = new() { RulesetID = 0, BeatmapID = 42, State = SpectatedUserState.Playing };
+        if (useV2)
+        {
+            await handle.Hub.BeginPlaySessionV2(scoreToken: null, state);
+        }
+        else
+        {
+            await handle.Hub.BeginPlaySession(scoreToken: null, state);
+        }
+
+        LazerPlayer player = _environment.PlayerManager.GetPlayer<LazerPlayer>(3)!;
+        Assert.Multiple(() =>
+        {
+            Assert.That(player.State.SpectatorState, Is.SameAs(state));
+            Assert.That(player.State.ScoreTokens, Is.Empty);
+            Assert.That(_environment.BeatmapRepository.Lookups, Is.Zero);
+            Assert.That(_environment.UserRepository.Lookups, Is.Zero);
+        });
+    }
+
     [Test]
     public async Task StartWatchingUser_WhenTargetIsOnline_ShouldRegisterWatcherAndNotifyTarget()
     {
@@ -857,14 +882,19 @@ public class SpectatorHubTests
     {
         private readonly ConcurrentDictionary<int, string> _usernames = new();
 
+        public int Lookups { get; private set; }
+
         public void SetUsername(int userId, string username) => _usernames[userId] = username;
 
         public Task<User?> GetByIdAsync(int userId) => throw new NotSupportedException();
 
         public Task<IReadOnlyList<User>> GetByIdsAsync(IReadOnlyList<int> userIds) => throw new NotSupportedException();
 
-        public Task<string?> GetUsernameByIdAsync(int userId) =>
-            Task.FromResult(_usernames.TryGetValue(userId, out string? username) ? username : null);
+        public Task<string?> GetUsernameByIdAsync(int userId)
+        {
+            Lookups++;
+            return Task.FromResult(_usernames.TryGetValue(userId, out string? username) ? username : null);
+        }
 
         public Task<User?> GetByUsernameAsync(string username) => throw new NotSupportedException();
 
@@ -885,6 +915,8 @@ public class SpectatorHubTests
         private readonly ConcurrentDictionary<int, DbBeatmap> _beatmapsById = new();
         private readonly ConcurrentDictionary<string, DbBeatmap> _beatmapsByChecksum = new(StringComparer.Ordinal);
 
+        public int Lookups { get; private set; }
+
         public void SetBeatmap(DbBeatmap beatmap)
         {
             _beatmapsById[beatmap.Id] = beatmap;
@@ -903,8 +935,11 @@ public class SpectatorHubTests
             return Task.FromResult(matches);
         }
 
-        public Task<DbBeatmap?> GetByIdAsync(int beatmapId) =>
-            Task.FromResult(_beatmapsById.TryGetValue(beatmapId, out DbBeatmap? value) ? value : null);
+        public Task<DbBeatmap?> GetByIdAsync(int beatmapId)
+        {
+            Lookups++;
+            return Task.FromResult(_beatmapsById.GetValueOrDefault(beatmapId));
+        }
 
         public Task<DbBeatmap?> GetByChecksumAsync(string checksum) =>
             Task.FromResult(_beatmapsByChecksum.TryGetValue(checksum, out DbBeatmap? value) ? value : null);
