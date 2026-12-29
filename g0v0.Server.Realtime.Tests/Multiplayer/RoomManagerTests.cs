@@ -62,6 +62,22 @@ public class RoomManagerTests : MultiplayerTestBase
     }
 
     [Test]
+    public async Task TournamentLimitCountsOnlyOpenTournamentRoomsOwnedByTheCaller()
+    {
+        await RoomManager.CreateRoom(CreateRoomRequest(), UserId);
+        await RoomManager.CreateTournamentRoom(CreateRoomRequest(), UserId2);
+        int limit = new RealtimeConfig().MaxActiveTournamentRooms;
+        for (int i = 0; i < limit; i++)
+        {
+            await RoomManager.CreateTournamentRoom(CreateRoomRequest(), UserId);
+        }
+
+        Assert.That(async () => await RoomManager.CreateTournamentRoom(CreateRoomRequest(), UserId), Throws.TypeOf<InvalidStateException>());
+        await RoomManager.GetAllRooms().First(room => room.TournamentMode && room.HostUserId == UserId).Disband();
+        Assert.That((await RoomManager.CreateTournamentRoom(CreateRoomRequest(), UserId)).TournamentMode, Is.True);
+    }
+
+    [Test]
     public async Task GetOrLoadRoom_LoadsExistingRoomFromDatabase()
     {
         IRoom room = await RoomManager.CreateRoom(CreateRoomRequest(), UserId);

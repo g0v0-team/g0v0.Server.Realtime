@@ -4,6 +4,7 @@ using System.Collections.Concurrent;
 using g0v0.Server.Common.Communication;
 using g0v0.Server.Common.Database.Models;
 using g0v0.Server.Common.Database.Repository;
+using g0v0.Server.Common.Fetching;
 using g0v0.Server.Realtime.Extensions;
 using g0v0.Server.Realtime.Objects.Rooms;
 using osu.Game.Online.Multiplayer;
@@ -20,6 +21,8 @@ public class RoomManager(
     IRoomFacade roomFacade)
 {
     private readonly ConcurrentDictionary<long, IRoom> _rooms = new();
+    private readonly Dictionary<int, int> _pendingTournaments = new();
+    private readonly Lock _creationLock = new();
 
     /// <summary>
     /// Gets the room with the given ID.
@@ -246,6 +249,70 @@ public class RoomManager(
     /// </summary>
     /// <returns>All currently active rooms.</returns>
     public IEnumerable<IRoom> GetAllRooms() => _rooms.Values.ToArray();
+
+    // The quota check and publication must be atomic across !mp and all referee connections.
+    internal async Task<IRoom> CreateTournamentRoom(MultiplayerRoom room, int hostUserId)
+    {
+        if (string.IsNullOrWhiteSpace(room.Settings.Name) || room.Settings.Name.Length > RoomBase.MaxNameLength)
+        {
+            throw new InvalidStateException("Invalid room name.");
+        }
+
+        if (room.Settings.MaxParticipants is < 2 or > RoomBase.MaxParticipantsLimit)
+        {
+            throw new InvalidStateException($"Max participants must be between 2 and {RoomBase.MaxParticipantsLimit}.");
+        }
+
+        lock (_creationLock)
+        {
+            int limit = (roomFacade.ConfigManager?.Get<RealtimeConfig>() ?? new RealtimeConfig()).MaxActiveTournamentRooms;
+            int pending = _pendingTournaments.GetValueOrDefault(hostUserId);
+            if (pending + _rooms.Values.Count(r => r.TournamentMode && r.HostUserId == hostUserId) >= limit)
+            {
+                throw new InvalidStateException("You've reached the maximum active tournament rooms limit.");
+            }
+
+            _pendingTournaments[hostUserId] = pending + 1;
+        }
+
+        try
+        {
+            return await CreateRoom(room, hostUserId, tournamentMode: true);
+        }
+        finally
+        {
+            lock (_creationLock)
+            {
+                if (--_pendingTournaments[hostUserId] == 0)
+                {
+                    _pendingTournaments.Remove(hostUserId);
+                }
+            }
+        }
+    }
+
+    internal async Task<Beatmap?> GetBeatmapAsync(int beatmapId)
+    {
+        using IServiceScope scope = scopeFactory.CreateScope();
+        IBeatmapRepository? repository = scope.ServiceProvider.GetService<IBeatmapRepository>();
+        if (repository == null || beatmapId <= 0)
+        {
+            return null;
+        }
+
+        IFetcher? fetcher = scope.ServiceProvider.GetService<IFetcher>();
+        try
+        {
+            return fetcher == null
+                ? await repository.GetByIdAsync(beatmapId)
+                : await repository.GetOrFetchByIdAsync(beatmapId, fetcher);
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(exception, "Could not fetch beatmap {BeatmapId}.", beatmapId);
+            return null;
+        }
+    }
 
     /// <summary>
     /// Creates a room instance of the given match type.

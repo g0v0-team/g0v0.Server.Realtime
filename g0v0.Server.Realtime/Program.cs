@@ -127,6 +127,7 @@ public static class Program
             serviceProvider.GetRequiredService<MultiplayerEventDispatcher>(),
             serviceProvider.GetService<ILogger<RoomFacade>>())
         {
+            ConfigManager = configManager,
             RulesetManager = serviceProvider.GetRequiredService<RulesetManager>(),
             RulesetHashValidator = serviceProvider.GetRequiredService<IRulesetHashValidator>(),
             NotificationServer = serviceProvider.GetRequiredService<INotificationServer>(),
