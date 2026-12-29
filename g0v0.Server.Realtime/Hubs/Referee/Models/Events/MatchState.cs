@@ -27,7 +27,7 @@ public class MatchState
 
     /// <summary>
     /// Gets a value indicating whether the room is currently locked.
-    /// When the room is locked, players cannot change teams themselves, only referees can change it for them.
+    /// When the room is locked, players cannot change teams themselves, but the host and referees can move them between teams.
     /// </summary>
     [JsonPropertyName("locked")]
     public bool Locked { get; }

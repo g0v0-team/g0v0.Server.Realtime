@@ -6,7 +6,7 @@ namespace g0v0.Server.Realtime.Hubs.Referee.Models.Requests;
 
 /// <summary>
 /// Sets the room's lock state.
-/// In a locked room, players cannot change their own teams, only referees can move players across teams.
+/// In a locked room, players cannot change their own teams, but the host and referees can move players between teams.
 /// </summary>
 public class SetLockStateRequest
 {
