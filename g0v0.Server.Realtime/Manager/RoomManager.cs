@@ -48,7 +48,7 @@ public class RoomManager(
                 return Task.CompletedTask;
             };
 
-            roomBase.OnMatchTypeChanged = newType => ChangeMatchType(roomBase.RoomId, newType);
+            roomBase.OnMatchTypeChanged = newType => ChangeMatchTypeLocked(roomBase, newType);
         }
 
         _rooms[room.RoomId] = room;
@@ -189,66 +189,43 @@ public class RoomManager(
     /// <param name="newType">The new match type.</param>
     /// <returns>The new room instance.</returns>
     /// <exception cref="InvalidStateException">The room does not exist or the match type is unsupported.</exception>
-    public async Task<IRoom> ChangeMatchType(long roomId, OsuMatchType newType)
-    {
-        if (!_rooms.TryGetValue(roomId, out IRoom? existing))
-        {
-            throw new InvalidStateException("Room not found.");
-        }
-
-        if (newType is not (OsuMatchType.HeadToHead or OsuMatchType.TeamVersus))
-        {
-            throw new InvalidStateException("Invalid match type selected.");
-        }
-
-        RoomBase oldRoom = (RoomBase)existing;
-
-        // The lock may already be held by the caller (e.g. when invoked through
-        // OnMatchTypeChanged from ChangeRoomSettings, which runs inside the room
-        // lock). SemaphoreSlim is not re-entrant, so only acquire it when free.
-        bool lockTaken = await oldRoom.RoomLock.WaitAsync(0);
-        try
-        {
-            // Update the database record in place (type field only); the record
-            // itself is not deleted and recreated.
-            MultiplayerRoomSettings updatedSettings = oldRoom.Settings;
-            updatedSettings.MatchType = newType;
-            await oldRoom.UpdateRoomSettings(updatedSettings);
-
-            // Build the new instance from the same database room (same id/settings).
-            using IServiceScope scope = scopeFactory.CreateScope();
-            IRoomRepository roomRepository = scope.ServiceProvider.GetRequiredService<IRoomRepository>();
-            Room dbRoom = await roomRepository.GetRoom(roomId, ServerIdentify.Realtime)
-                          ?? throw new InvalidStateException("Room not found.");
-
-            IRoom newInstance = CreateRoomInstance(dbRoom, newType);
-
-            // Migrate live in-memory state (users, host, playlist, bans) and
-            // initialise the new match-type specific state.
-            await ((RoomBase)newInstance).CopyStateFrom(oldRoom);
-
-            // Swap the registry entry and wire callbacks on the replacement.
-            oldRoom.OnDisbanded = null;
-            oldRoom.OnMatchTypeChanged = null;
-            AddRoom(newInstance);
-
-            logger.LogInformation("Room {RoomId} changed match type to {MatchType}.", roomId, newType);
-            return newInstance;
-        }
-        finally
-        {
-            if (lockTaken)
-            {
-                oldRoom.RoomLock.Release();
-            }
-        }
-    }
+    public Task<IRoom> ChangeMatchType(long roomId, OsuMatchType newType)
+        => WithRoom(roomId, room => ChangeMatchTypeLocked((RoomBase)room, newType));
 
     /// <summary>
     /// Gets all currently active rooms.
     /// </summary>
     /// <returns>All currently active rooms.</returns>
     public IEnumerable<IRoom> GetAllRooms() => _rooms.Values.ToArray();
+
+    internal Task WithRoom(long roomId, Func<IRoom, Task> action)
+        => WithRoom(roomId, async room =>
+        {
+            await action(room);
+            return true;
+        });
+
+    internal async Task<T> WithRoom<T>(long roomId, Func<IRoom, Task<T>> action)
+    {
+        // A queued command may have been waiting while a settings change
+        // replaced the match implementation. Never mutate the retired room.
+        while (true)
+        {
+            IRoom room = GetRoom(roomId) ?? throw new InvalidStateException("Room not found.");
+            await room.RoomLock.WaitAsync();
+            try
+            {
+                if (GetRoom(roomId) == room)
+                {
+                    return await action(room);
+                }
+            }
+            finally
+            {
+                room.RoomLock.Release();
+            }
+        }
+    }
 
     // The quota check and publication must be atomic across !mp and all referee connections.
     internal async Task<IRoom> CreateTournamentRoom(MultiplayerRoom room, int hostUserId)
@@ -312,6 +289,42 @@ public class RoomManager(
             logger.LogWarning(exception, "Could not fetch beatmap {BeatmapId}.", beatmapId);
             return null;
         }
+    }
+
+    private async Task<IRoom> ChangeMatchTypeLocked(RoomBase oldRoom, OsuMatchType newType)
+    {
+        if (newType is not (OsuMatchType.HeadToHead or OsuMatchType.TeamVersus))
+        {
+            throw new InvalidStateException("Invalid match type selected.");
+        }
+
+        long roomId = oldRoom.RoomId;
+
+        // Update the database record in place (type field only); the record
+        // itself is not deleted and recreated.
+        MultiplayerRoomSettings updatedSettings = oldRoom.Settings;
+        updatedSettings.MatchType = newType;
+        await oldRoom.UpdateRoomSettings(updatedSettings);
+
+        // Build the new instance from the same database room (same id/settings).
+        using IServiceScope scope = scopeFactory.CreateScope();
+        IRoomRepository roomRepository = scope.ServiceProvider.GetRequiredService<IRoomRepository>();
+        Room dbRoom = await roomRepository.GetRoom(roomId, ServerIdentify.Realtime)
+                      ?? throw new InvalidStateException("Room not found.");
+
+        IRoom newInstance = CreateRoomInstance(dbRoom, newType);
+
+        // Migrate live in-memory state (users, host, playlist, bans) and
+        // initialise the new match-type specific state.
+        await ((RoomBase)newInstance).CopyStateFrom(oldRoom);
+
+        // Swap the registry entry and wire callbacks on the replacement.
+        oldRoom.OnDisbanded = null;
+        oldRoom.OnMatchTypeChanged = null;
+        AddRoom(newInstance);
+
+        logger.LogInformation("Room {RoomId} changed match type to {MatchType}.", roomId, newType);
+        return newInstance;
     }
 
     /// <summary>

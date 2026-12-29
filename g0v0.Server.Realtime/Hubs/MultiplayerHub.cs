@@ -456,19 +456,11 @@ public class MultiplayerHub(
     private async Task InRoomRoomCommand(Func<IRoom, Task> command)
     {
         LazerPlayer player = GetPlayer();
-        long? roomId = player.State.CurrentRoom ?? throw new NotJoinedRoomException();
-        IRoom room = roomManager.GetRoom(roomId.Value)
-                     ?? throw new NotJoinedRoomException();
-
-        await room.RoomLock.WaitAsync();
-        try
-        {
-            await command(room);
-        }
-        finally
-        {
-            room.RoomLock.Release();
-        }
+        long roomId = player.State.CurrentRoom ?? throw new NotJoinedRoomException();
+        await roomManager.WithRoom(roomId, room =>
+            player.State.CurrentRoom == roomId && room.Users.Any(user => user.UserID == player.PlayerId)
+                ? command(room)
+                : throw new NotJoinedRoomException());
     }
 
     private void EnsureHostOrReferee(IRoom room)

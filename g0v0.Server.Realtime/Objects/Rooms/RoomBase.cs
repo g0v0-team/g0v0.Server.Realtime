@@ -89,7 +89,7 @@ public abstract class RoomBase : IRoom
     /// <summary>
     /// Gets the per-room lock used to serialise all mutating operations.
     /// </summary>
-    public SemaphoreSlim RoomLock { get; } = new(1, 1);
+    public SemaphoreSlim RoomLock { get; private set; } = new(1, 1);
 
     /// <summary>
     /// Gets the set of banned user IDs.
@@ -1547,6 +1547,7 @@ public abstract class RoomBase : IRoom
             Users.Add(user);
         }
 
+        RoomLock = other.RoomLock;
         Host = other.Host;
         State = other.State;
         Settings = other.Settings;

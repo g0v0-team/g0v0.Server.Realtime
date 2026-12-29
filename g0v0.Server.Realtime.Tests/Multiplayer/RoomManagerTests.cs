@@ -160,6 +160,26 @@ public class RoomManagerTests : MultiplayerTestBase
     }
 
     [Test]
+    public async Task QueuedCommandsUseTheReplacementRoomAfterAMatchTypeChange()
+    {
+        IRoom original = await RoomManager.CreateRoom(CreateRoomRequest(), UserId);
+        Task<IRoom> queued;
+        await original.RoomLock.WaitAsync();
+        try
+        {
+            queued = RoomManager.WithRoom(original.RoomId, Task.FromResult);
+            await original.ChangeRoomSettings(new MultiplayerRoomSettings { Name = "changed", MatchType = OsuMatchType.TeamVersus });
+            Assert.That(queued.IsCompleted, Is.False);
+        }
+        finally
+        {
+            original.RoomLock.Release();
+        }
+
+        Assert.That(await queued, Is.TypeOf<TeamVersusRoom>());
+    }
+
+    [Test]
     public async Task ChangeMatchType_ReplacesInstanceCreatedByPreviousChange()
     {
         IRoom room = await RoomManager.CreateRoom(CreateRoomRequest(), UserId);
