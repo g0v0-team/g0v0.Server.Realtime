@@ -118,6 +118,11 @@ public class RoomManager(
 
         roomInstance.ChannelId = await EnsureRoomChannelAsync(dbRoom);
 
+        if (tournamentMode)
+        {
+            await roomInstance.Referees.Grant(hostUserId, notify: false);
+        }
+
         AddRoom(roomInstance);
         logger.LogInformation(
             "Created room {RoomId} of type {MatchType} hosted by {HostUserId}.",

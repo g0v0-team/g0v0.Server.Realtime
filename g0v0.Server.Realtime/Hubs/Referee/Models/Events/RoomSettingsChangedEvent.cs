@@ -30,13 +30,13 @@ public class RoomSettingsChangedEvent
     /// Gets or sets the new name of the room.
     /// </summary>
     [JsonPropertyName("name")]
-    public string Name { get; set; } = string.Empty;
+    public string Name { get; set; }
 
     /// <summary>
     /// Gets or sets the new password of the room.
     /// </summary>
     [JsonPropertyName("password")]
-    public string Password { get; set; } = string.Empty;
+    public string Password { get; set; }
 
     /// <summary>
     /// Gets or sets the new type of the room.

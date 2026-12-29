@@ -94,6 +94,11 @@ public interface IRoom
     int? HostUserId { get; }
 
     /// <summary>
+    /// Gets this room's referee grants and connected clients.
+    /// </summary>
+    RoomReferees Referees { get; }
+
+    /// <summary>
     /// Disbands the room: persists an immediate end date, closes it and removes
     /// it from the room manager.
     /// </summary>
@@ -141,6 +146,29 @@ public interface IRoom
     /// <param name="invitedBy">The inviter.</param>
     /// <returns>The invitation task.</returns>
     Task InvitePlayer(int userId, int invitedBy);
+
+    /// <summary>
+    /// Removes all participants and closes the room without a retention period.
+    /// </summary>
+    /// <param name="senderId">The moderator closing the room.</param>
+    /// <returns>The closure task.</returns>
+    Task CloseRoom(int senderId);
+
+    /// <summary>
+    /// Revokes an invitation and removes the referee if they have joined.
+    /// </summary>
+    /// <param name="userId">The referee.</param>
+    /// <param name="removedBy">The host revoking the invitation.</param>
+    /// <returns>The removal task.</returns>
+    Task RemoveReferee(int userId, int removedBy);
+
+    /// <summary>
+    /// Kicks and bans a player, rejecting attempts to ban oneself or an active referee.
+    /// </summary>
+    /// <param name="userId">The player to ban.</param>
+    /// <param name="bannedBy">The moderator.</param>
+    /// <returns>The moderation task.</returns>
+    Task BanUserAsync(int userId, int bannedBy);
 
     /// <summary>
     /// Kicks a user from the room.

@@ -538,6 +538,18 @@ public class LazerPlayer(int playerId, IPlayerFacade facade) : PlayerBase(player
     }
 
     /// <summary>
+    /// Checks whether invitations can be delivered to the multiplayer hub.
+    /// </summary>
+    /// <returns>Whether there is a current multiplayer connection.</returns>
+    internal bool HasMultiplayerConnection()
+    {
+        lock (_hubConnectionLock)
+        {
+            return !string.IsNullOrEmpty(_multiplayerConnectionId);
+        }
+    }
+
+    /// <summary>
     /// Checks whether a multiplayer connection has been superseded while waiting for the room lock.
     /// </summary>
     /// <param name="connectionId">The connection being restored.</param>

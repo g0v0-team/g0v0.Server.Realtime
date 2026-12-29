@@ -22,7 +22,7 @@ namespace g0v0.Server.Realtime.Hubs.Referee.Models;
 /// which use <see cref="MessagePackSerializer"/>, which does not know what to do with a <see cref="JsonElement"/>.
 /// </para>
 /// <para>
-/// Thus, this class applies a conversion step via <see cref="ToAPIMod"/> that ensures <see cref="JsonElement"/>s get converted to actual C# primitive types,
+/// Thus, this class applies a conversion step via <see cref="ToApiMod"/> that ensures <see cref="JsonElement"/>s get converted to actual C# primitive types,
 /// which then can be forwarded to <see cref="MessagePackSerializer"/> without issue.
 /// </para>
 /// </implementation>
@@ -41,13 +41,13 @@ public class RefereeMod
     [JsonPropertyName("settings")]
     public IDictionary<string, object>? Settings { get; set; }
 
-    internal static RefereeMod FromAPIMod(APIMod mod) => new RefereeMod
+    internal static RefereeMod FromApiMod(APIMod mod) => new()
     {
         Acronym = mod.Acronym,
         Settings = mod.Settings,
     };
 
-    internal APIMod ToAPIMod() => new APIMod
+    internal APIMod ToApiMod() => new()
     {
         Acronym = Acronym,
         Settings = Settings?.ToDictionary(pair => pair.Key, pair => ToPrimitive(pair.Value), StringComparer.Ordinal) ?? [],
@@ -62,7 +62,7 @@ public class RefereeMod
             JsonValueKind.True => true,
             JsonValueKind.False => false,
             JsonValueKind.Null => null!,
-            _ => throw new Microsoft.AspNetCore.SignalR.HubException("Error 12: Invalid mod setting."),
+            _ => throw RefereeError.InvalidMods.ToException(),
         },
         _ => value,
     };

@@ -15,8 +15,8 @@ public class PlaylistItem
         PlaylistItemId = item.ID;
         RulesetId = item.RulesetID;
         BeatmapId = item.BeatmapID;
-        RequiredMods = item.RequiredMods.Select(RefereeMod.FromAPIMod).ToArray();
-        AllowedMods = item.AllowedMods.Select(RefereeMod.FromAPIMod).ToArray();
+        RequiredMods = item.RequiredMods.Select(RefereeMod.FromApiMod).ToArray();
+        AllowedMods = item.AllowedMods.Select(RefereeMod.FromApiMod).ToArray();
         Freestyle = item.Freestyle;
         WasPlayed = item.Expired;
         Order = item.PlaylistOrder;
@@ -44,13 +44,13 @@ public class PlaylistItem
     /// Gets or sets the mods required by this playlist item.
     /// </summary>
     [JsonPropertyName("required_mods")]
-    public RefereeMod[] RequiredMods { get; set; } = [];
+    public RefereeMod[] RequiredMods { get; set; }
 
     /// <summary>
     /// Gets or sets the mods allowed for player selection by this playlist item.
     /// </summary>
     [JsonPropertyName("allowed_mods")]
-    public RefereeMod[] AllowedMods { get; set; } = [];
+    public RefereeMod[] AllowedMods { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether this playlist item permits players to freestyle.

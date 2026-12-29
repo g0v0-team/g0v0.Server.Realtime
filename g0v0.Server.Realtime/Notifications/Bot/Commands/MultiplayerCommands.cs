@@ -598,13 +598,13 @@ public sealed class MultiplayerCommands(
             return "You cannot ban yourself.";
         }
 
-        // Kick first: banning a referee whose kick is rejected would otherwise
-        // leave the ban applied without the user ever leaving.
-        await room.KickUser(target.Id, senderId);
-
         if (ban)
         {
-            room.BanUser(target.Id);
+            await room.BanUserAsync(target.Id, senderId);
+        }
+        else
+        {
+            await room.KickUser(target.Id, senderId);
         }
 
         return ban ? $"Banned {target.Username} from the room." : $"Kicked {target.Username} from the room.";
@@ -642,7 +642,15 @@ public sealed class MultiplayerCommands(
             return $"{target.Username} is not in the room.";
         }
 
-        await room.ChangeUserRole(target.Id, referee ? MultiplayerRoomUserRole.Referee : MultiplayerRoomUserRole.Player);
+        if (!referee && room.Referees.HasConnections(target.Id))
+        {
+            await room.RemoveReferee(target.Id, senderId);
+        }
+        else
+        {
+            await room.ChangeUserRole(target.Id, referee ? MultiplayerRoomUserRole.Referee : MultiplayerRoomUserRole.Player);
+        }
+
         return referee
             ? $"Added {target.Username} to referees."
             : $"Removed {target.Username} from referees.";
@@ -937,32 +945,7 @@ public sealed class MultiplayerCommands(
     /// <returns>The reply text.</returns>
     private static async Task<string?> CloseRoomAsync(IRoom room, int senderId)
     {
-        // Referees cannot be kicked, so demote them first.
-        foreach (MultiplayerRoomUser user in room.Users.ToArray().Where(user => user.Role == MultiplayerRoomUserRole.Referee))
-        {
-            await room.ChangeUserRole(user.UserID, MultiplayerRoomUserRole.Player);
-        }
-
-        // Removals are driven one user at a time so each client receives its
-        // kicked event before the room disappears.
-        foreach (MultiplayerRoomUser user in room.Users.ToArray().Where(user => user.UserID != senderId))
-        {
-            await room.KickUser(user.UserID, senderId);
-        }
-
-        // The caller cannot kick themselves, so they leave last.
-        if (room.Users.Any(user => user.UserID == senderId))
-        {
-            await room.LeaveRoom(senderId);
-        }
-
-        // Tournament rooms are only scheduled for destruction when their last
-        // user leaves, so close them explicitly.
-        if (room.Users.Count > 0 || room.State != MultiplayerRoomState.Closed)
-        {
-            await room.Disband();
-        }
-
+        await room.CloseRoom(senderId);
         return "This room is going to be closed.";
     }
 

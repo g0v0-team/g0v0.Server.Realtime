@@ -32,7 +32,7 @@ public class Player
             RulesetId = user.RulesetId,
             BeatmapId = user.BeatmapId,
         };
-        UserMods = user.Mods.Select(RefereeMod.FromAPIMod).ToArray();
+        UserMods = user.Mods.Select(RefereeMod.FromApiMod).ToArray();
 
         if (user.MatchState is TeamVersusUserState teamVersusUserState)
         {
@@ -59,7 +59,7 @@ public class Player
     /// </summary>
     /// <seealso cref="IRefereeHubClient.UserStyleChanged"/>
     [JsonPropertyName("style")]
-    public Style Style { get; set; } = new Style();
+    public Style Style { get; set; }
 
     /// <summary>
     /// Gets or sets the player's current selected mods.
@@ -67,7 +67,7 @@ public class Player
     /// </summary>
     /// <seealso cref="IRefereeHubClient.UserModsChanged"/>
     [JsonPropertyName("mods")]
-    public RefereeMod[] UserMods { get; set; } = [];
+    public RefereeMod[] UserMods { get; set; }
 
     /// <summary>
     /// Gets or sets the player's current team.

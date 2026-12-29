@@ -49,7 +49,7 @@ public abstract class RoomBase : IRoom
     // Task.Delay accepts at most uint.MaxValue - 1 milliseconds.
     internal const int MaxCountdownSeconds = (int)((uint.MaxValue - 1) / 1000);
 
-    private const int HighestOfficialRulesetId = 3;
+    internal const int HighestOfficialRulesetId = 3;
 
     /// <inheritdoc />
     public long RoomId { get; }
@@ -98,6 +98,9 @@ public abstract class RoomBase : IRoom
     /// Gets the set of banned user IDs.
     /// </summary>
     public IReadOnlySet<int> BannedUsers => _bannedUsers;
+
+    /// <inheritdoc />
+    public RoomReferees Referees { get; private set; }
 
     /// <inheritdoc />
     public int? HostUserId { get; private set; }
@@ -224,6 +227,7 @@ public abstract class RoomBase : IRoom
         ChannelId = room.ChannelId;
         TournamentMode = room.TournamentMode;
         HostUserId = room.HostId;
+        Referees = new RoomReferees(RoomId, facade.EventDispatcher);
         Settings = new MultiplayerRoomSettings
         {
             Name = room.Name,
@@ -294,7 +298,11 @@ public abstract class RoomBase : IRoom
     {
         if (Users.Any(u => u.UserID == userId))
         {
-            return RoomJoinResult.Rejected($"User {userId} is already in the room.");
+            // A referee can also open the room in lazer to spectate. The two
+            // hubs share one participant row and one visible room user.
+            return role == MultiplayerRoomUserRole.Player && Referees.HasConnections(userId)
+                ? await UserCanJoinWithPassword(userId, password ?? Settings.Password)
+                : RoomJoinResult.Rejected($"User {userId} is already in the room.");
         }
 
         RoomJoinResult eligibility = await UserCanJoinWithPassword(userId, password ?? Settings.Password);
@@ -409,6 +417,17 @@ public abstract class RoomBase : IRoom
         MultiplayerRoomUser user = Users.FirstOrDefault(u => u.UserID == userId)
                                    ?? throw new InvalidStateException("User is not in the room.");
 
+        if (Referees.HasConnections(userId))
+        {
+            await DetachPlayer(userId);
+            if (user.State == MultiplayerUserState.Spectating)
+            {
+                await ChangeAndBroadcastUserState(user, MultiplayerUserState.Idle);
+            }
+
+            return;
+        }
+
         await RemoveUserInternal(user);
         await Facade.EventDispatcher.PostUserLeftAsync(RoomId, user);
     }
@@ -475,6 +494,66 @@ public abstract class RoomBase : IRoom
     }
 
     /// <inheritdoc />
+    public async Task CloseRoom(int senderId)
+    {
+        foreach (MultiplayerRoomUser user in Users.Where(u => u.UserID != senderId).ToArray())
+        {
+            await Referees.Revoke(user.UserID);
+            await KickMember(user, senderId);
+        }
+
+        if (Users.Any(u => u.UserID == senderId))
+        {
+            await Referees.Revoke(senderId);
+            await LeaveRoom(senderId);
+        }
+
+        // Ordinary rooms disband on the last departure. Tournament rooms would
+        // otherwise stay available during their retention period.
+        if (State != MultiplayerRoomState.Closed)
+        {
+            await Disband();
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task RemoveReferee(int userId, int removedBy)
+    {
+        if (Host?.UserID != removedBy || userId == removedBy)
+        {
+            throw new NotHostException();
+        }
+
+        if (!Referees.Contains(userId))
+        {
+            throw new InvalidStateException("User is not a referee.");
+        }
+
+        MultiplayerRoomUser? referee = Users.SingleOrDefault(u => u.UserID == userId && u.Role == MultiplayerRoomUserRole.Referee);
+        await Referees.Revoke(userId);
+        if (referee != null)
+        {
+            await KickMember(referee, removedBy);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task BanUserAsync(int userId, int bannedBy)
+    {
+        if (userId == bannedBy)
+        {
+            throw new InvalidStateException("You cannot ban yourself.");
+        }
+
+        // Commit the ban only once the kick succeeds. This also allows banning
+        // an absent player without leaving a pending referee invitation.
+        await KickUser(userId, bannedBy);
+        await Referees.Revoke(userId);
+        BanUser(userId);
+        await Facade.EventDispatcher.PostUserBannedAsync(RoomId, userId, bannedBy);
+    }
+
+    /// <inheritdoc />
     public async Task KickUser(int userId, int kickedBy)
     {
         if (userId == kickedBy)
@@ -494,8 +573,17 @@ public abstract class RoomBase : IRoom
             throw new InvalidStateException("Can't kick a referee.");
         }
 
+        await KickMember(user, kickedBy);
+    }
+
+    private async Task KickMember(MultiplayerRoomUser user, int kickedBy)
+    {
+        // A referee can be playing in another room. Only notify their game
+        // client if it was spectating this room.
+        bool notifyPlayer = user.Role == MultiplayerRoomUserRole.Player
+                            || Facade.PlayerManager?.GetPlayer<Players.LazerPlayer>(user.UserID, "Lazer")?.State.CurrentRoom == RoomId;
         await RemoveUserInternal(user);
-        await Facade.EventDispatcher.PostUserKickedAsync(RoomId, user);
+        await Facade.EventDispatcher.PostUserKickedAsync(RoomId, user, kickedBy, notifyPlayer);
     }
 
     /// <inheritdoc />
@@ -539,6 +627,15 @@ public abstract class RoomBase : IRoom
         if (user.Role == role)
         {
             return;
+        }
+
+        if (role == MultiplayerRoomUserRole.Referee)
+        {
+            await Referees.Grant(userId);
+        }
+        else
+        {
+            await Referees.Revoke(userId);
         }
 
         user.Role = role;
@@ -1042,6 +1139,7 @@ public abstract class RoomBase : IRoom
         await ChangeRoomState(MultiplayerRoomState.WaitingForLoad);
 
         await Facade.EventDispatcher.PostLoadRequestedToGroupAsync(RoomId);
+        await Facade.EventDispatcher.PostMatchStartedAsync(this);
 
         await StartCountdown(new ForceGameplayStartCountdown { TimeRemaining = GameplayLoadTimeout }, StartOrStopGameplay);
     }
@@ -1608,6 +1706,7 @@ public abstract class RoomBase : IRoom
             Users.Add(user);
         }
 
+        Referees = other.Referees;
         RoomLock = other.RoomLock;
         Host = other.Host;
         State = other.State;
@@ -1675,6 +1774,11 @@ public abstract class RoomBase : IRoom
                     if (anyUserFinishedPlay)
                     {
                         await Facade.EventDispatcher.PostResultsReadyToGroupAsync(RoomId);
+                        await Facade.EventDispatcher.PostMatchCompletedAsync(RoomId, CurrentItem.ID);
+                    }
+                    else
+                    {
+                        await Facade.EventDispatcher.PostMatchAbortedAsync(RoomId, CurrentItem.ID);
                     }
 
                     await HandleGameplayCompleted();
@@ -1715,6 +1819,7 @@ public abstract class RoomBase : IRoom
         else
         {
             await ChangeRoomState(MultiplayerRoomState.Open);
+            await Facade.EventDispatcher.PostMatchAbortedAsync(RoomId, CurrentItem.ID);
             await HandleGameplayCompleted();
         }
     }
@@ -1739,11 +1844,11 @@ public abstract class RoomBase : IRoom
         await Facade.EventDispatcher.PostRoomStateChangedAsync(RoomId, newState);
     }
 
-    private async Task RemoveUserInternal(MultiplayerRoomUser user)
+    private async Task DetachPlayer(int userId)
     {
         // Referee commands bypass MultiplayerHub.LeaveRoom. Release the actual room
         // subscription here so a kick or close cannot leave a stale room on the player.
-        Players.LazerPlayer? member = Facade.PlayerManager?.GetPlayer<Players.LazerPlayer>(user.UserID, "Lazer");
+        Players.LazerPlayer? member = Facade.PlayerManager?.GetPlayer<Players.LazerPlayer>(userId, "Lazer");
         if (member?.State.CurrentRoom == RoomId)
         {
             if (member.State.RoomConnectionId is { } connectionId)
@@ -1754,7 +1859,11 @@ public abstract class RoomBase : IRoom
             member.State.RoomConnectionId = null;
             member.State.CurrentRoom = null;
         }
+    }
 
+    private async Task RemoveUserInternal(MultiplayerRoomUser user)
+    {
+        await DetachPlayer(user.UserID);
         Users.Remove(user);
         await WithRepository(repo => repo.RemoveUserFromRoom(RoomId, user.UserID));
         if (Facade.NotificationServer != null && ChannelId > 0)
@@ -1816,6 +1925,7 @@ public abstract class RoomBase : IRoom
         CancelEndDateDestruction();
         await WithRepository(repo => repo.SetRoomEndDate(RoomId, DateTimeOffset.UtcNow));
         State = MultiplayerRoomState.Closed;
+        await Referees.Clear();
         await StopAllCountdowns<MultiplayerCountdown>();
 
         if (OnDisbanded != null)

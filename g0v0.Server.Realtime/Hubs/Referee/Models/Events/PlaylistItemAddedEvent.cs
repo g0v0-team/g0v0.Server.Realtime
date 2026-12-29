@@ -26,5 +26,5 @@ public class PlaylistItemAddedEvent
     /// Gets or sets the playlist item that was added.
     /// </summary>
     [JsonPropertyName("playlist_item")]
-    public PlaylistItem PlaylistItem { get; set; } = null!;
+    public PlaylistItem PlaylistItem { get; set; }
 }

@@ -40,30 +40,30 @@ public class RoomJoinedResponse
     /// Gets or sets the name of the room.
     /// </summary>
     [JsonPropertyName("name")]
-    public string Name { get; set; } = string.Empty;
+    public string Name { get; set; }
 
     /// <summary>
     /// Gets or sets the password to the room.
     /// </summary>
     [JsonPropertyName("password")]
-    public string Password { get; set; } = string.Empty;
+    public string Password { get; set; }
 
     /// <summary>
     /// Gets or sets the state of the room.
     /// Includes the <see cref="MatchType"/>, as well as any additional information specific to that match type.
     /// </summary>
     [JsonPropertyName("state")]
-    public MatchState State { get; set; } = null!;
+    public MatchState State { get; set; }
 
     /// <summary>Gets or sets the room playlist.</summary>
     [JsonPropertyName("playlist")]
-    public PlaylistItem[] Playlist { get; set; } = [];
+    public PlaylistItem[] Playlist { get; set; }
 
     /// <summary>Gets or sets the current players.</summary>
     [JsonPropertyName("players")]
-    public Player[] Players { get; set; } = [];
+    public Player[] Players { get; set; }
 
     /// <summary>Gets or sets the joined referees.</summary>
     [JsonPropertyName("referees")]
-    public Events.Referee[] Referees { get; set; } = [];
+    public Events.Referee[] Referees { get; set; }
 }
