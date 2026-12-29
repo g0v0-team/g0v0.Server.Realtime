@@ -111,7 +111,7 @@ public sealed class MultiplayerCommands(
                                     + "Players: !mp host <username>, !mp invite <username>, !mp kick <username>, !mp ban <username>\n"
                                     + "Referees: !mp addref <username>, !mp removeref <username>, !mp listrefs\n"
                                     + "Beatmap: !mp map <beatmap_id> [ruleset_id], !mp mods [acronym ...]\n"
-                                    + "Match: !mp start [seconds], !mp abort, !mp timer [seconds], !mp aborttimer\n"
+                                    + "Match: !mp start [seconds], !mp abortstart, !mp abort, !mp timer [seconds] [reason], !mp aborttimer\n"
                                     + "Commands taking <username> also accept #<user_id>.";
 
     /// <summary>
@@ -254,6 +254,7 @@ public sealed class MultiplayerCommands(
             "move" => MoveUserAsync(room, args),
             "team" => ChangeTeamAsync(room, args),
             "start" => StartMatchAsync(room, args),
+            "abortstart" => AbortStartAsync(room),
             "abort" => AbortMatchAsync(room),
             "timer" => StartTimerAsync(room, args),
             "aborttimer" => AbortTimersAsync(room),
@@ -887,33 +888,65 @@ public sealed class MultiplayerCommands(
     }
 
     /// <summary>
-    /// Starts a reminder countdown.
+    /// Starts a tournament timer or a reminder in an ordinary room.
     /// </summary>
     /// <param name="room">The room.</param>
-    /// <param name="args">The optional duration in seconds.</param>
+    /// <param name="args">The optional duration in seconds and tournament timer reason.</param>
     /// <returns>The reply text.</returns>
     private static async Task<string?> StartTimerAsync(IRoom room, string[] args)
     {
         int seconds = DefaultTimerSeconds;
-        if (args.Length > 1
-            || (args.Length == 1 && (!int.TryParse(args[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out seconds) || seconds < 1)))
+        if ((!room.TournamentMode && args.Length > 1)
+            || (args.Length > 0 && (!int.TryParse(args[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out seconds)
+                                    || seconds is < 1 or > MaxCountdownSeconds)))
         {
-            return "Usage: !mp timer [<time_in_seconds>]";
+            return room.TournamentMode ? "Usage: !mp timer [<time_in_seconds> [reason]]" : "Usage: !mp timer [<time_in_seconds>]";
         }
 
-        await room.StartCountdown(new ReminderCountdown { TimeRemaining = TimeSpan.FromSeconds(seconds) });
+        MultiplayerCountdown countdown = room.TournamentMode
+            ? new TournamentCountdown { Reason = args.Length > 1 ? string.Join(' ', args.Skip(1)) : null }
+            : new ReminderCountdown();
+        countdown.TimeRemaining = TimeSpan.FromSeconds(seconds);
+        await room.StartCountdown(countdown);
         return $"Countdown ends in {FormatTime(seconds)}.";
     }
 
     /// <summary>
-    /// Stops every countdown currently running in the room.
+    /// Cancels a scheduled start without affecting a separate tournament timer.
+    /// </summary>
+    /// <param name="room">The room.</param>
+    /// <returns>The reply text.</returns>
+    private static async Task<string?> AbortStartAsync(IRoom room)
+    {
+        if (room.ActiveCountdowns.OfType<MatchStartCountdown>().FirstOrDefault() is not { } start)
+        {
+            return "No match start countdown is active.";
+        }
+
+        await room.StopCountdown(start.ID);
+        return "Match start countdown aborted.";
+    }
+
+    /// <summary>
+    /// Stops the tournament timer, falling back to the scheduled start for older commands.
     /// </summary>
     /// <param name="room">The room.</param>
     /// <returns>The reply text.</returns>
     private static async Task<string?> AbortTimersAsync(IRoom room)
     {
-        await room.StopAllCountdowns();
-        return "All timers aborted.";
+        if (!room.TournamentMode)
+        {
+            await room.StopAllCountdowns();
+            return "All timers aborted.";
+        }
+
+        if (room.ActiveCountdowns.OfType<TournamentCountdown>().FirstOrDefault() is not { } timer)
+        {
+            return await AbortStartAsync(room);
+        }
+
+        await room.StopCountdown(timer.ID);
+        return "Tournament timer aborted.";
     }
 
     /// <summary>

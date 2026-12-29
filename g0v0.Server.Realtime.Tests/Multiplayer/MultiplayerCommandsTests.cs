@@ -58,6 +58,7 @@ public class MultiplayerCommandsTests : MultiplayerTestBase
         Assert.That(reply, Does.Contain("!mp make"));
         Assert.That(reply, Does.Contain("!mp listrefs"));
         Assert.That(reply, Does.Contain("!mp aborttimer"));
+        Assert.That(reply, Does.Contain("!mp abortstart"));
     }
 
     [Test]
@@ -323,6 +324,58 @@ public class MultiplayerCommandsTests : MultiplayerTestBase
 
         Assert.That(await RunAsync(room, UserId, "aborttimer"), Is.EqualTo("All timers aborted."));
         Assert.That(room.ActiveCountdowns.OfType<ReminderCountdown>(), Is.Empty);
+    }
+
+    [Test]
+    public async Task TournamentTimerReplacesPreviousTimerAndKeepsMatchDeadline()
+    {
+        IRoom room = await CreateTournamentRoomAsync();
+        Assert.That(await RunAsync(room, UserId2, "timer"), Is.EqualTo(PermissionDenied));
+        await room.ChangeUserRole(UserId2, MultiplayerRoomUserRole.Referee);
+        Assert.That(await RunAsync(room, UserId2, "start", "2147483647"), Does.StartWith("Usage:"));
+        Assert.That(await RunAsync(room, UserId2, "start", "60"), Does.StartWith("Match starts in"));
+        Assert.That(await RunAsync(room, UserId2, "timer", "2147483647"), Does.StartWith("Usage:"));
+        Assert.That(await RunAsync(room, UserId2, "timer"), Does.Contain("30 seconds"));
+        TournamentCountdown first = room.ActiveCountdowns.OfType<TournamentCountdown>().Single();
+        Assert.That(first.Reason, Is.Null);
+        await RunAsync(room, UserId, "timer", "90", "Map", "pick");
+        TournamentCountdown second = room.ActiveCountdowns.OfType<TournamentCountdown>().Single();
+        Assert.That(second.Reason, Is.EqualTo("Map pick"));
+        Assert.That(second.ID, Is.Not.EqualTo(first.ID));
+        Receiver.Verify(r => r.MatchEvent(It.Is<CountdownStoppedEvent>(e => e.ID == first.ID)), Times.Once);
+        Receiver.Verify(r => r.MatchEvent(It.Is<CountdownStartedEvent>(e => e.Countdown == second)), Times.Once);
+
+        await RunAsync(room, UserId, "aborttimer");
+        Assert.That(room.ActiveCountdowns.Single(), Is.TypeOf<MatchStartCountdown>());
+        await room.StopAllCountdowns();
+    }
+
+    [TestCase("aborttimer")]
+    [TestCase("abortstart")]
+    public async Task RefereeCanCancelScheduledStart(string command)
+    {
+        IRoom room = await CreateTournamentRoomAsync();
+        await RunAsync(room, UserId, "start", "60");
+        Assert.That(await RunAsync(room, UserId2, command), Is.EqualTo(PermissionDenied));
+        await room.ChangeUserRole(UserId2, MultiplayerRoomUserRole.Referee);
+        MatchStartCountdown start = room.ActiveCountdowns.OfType<MatchStartCountdown>().Single();
+
+        Assert.That(await RunAsync(room, UserId2, command), Is.EqualTo("Match start countdown aborted."));
+        Assert.That(room.ActiveCountdowns, Is.Empty);
+        Receiver.Verify(r => r.MatchEvent(It.Is<CountdownStoppedEvent>(e => e.ID == start.ID)), Times.Once);
+        Assert.That(await RunAsync(room, UserId2, command), Is.EqualTo("No match start countdown is active."));
+    }
+
+    [Test]
+    public async Task AbortStartLeavesTournamentTimerRunning()
+    {
+        IRoom room = await CreateTournamentRoomAsync();
+        await RunAsync(room, UserId, "timer", "90", "Map pick");
+        await RunAsync(room, UserId, "start", "60");
+        await RunAsync(room, UserId, "abortstart");
+
+        Assert.That(room.ActiveCountdowns.Single(), Is.TypeOf<TournamentCountdown>());
+        await room.StopAllCountdowns();
     }
 
     [Test]
