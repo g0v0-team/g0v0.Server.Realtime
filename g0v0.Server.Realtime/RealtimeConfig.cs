@@ -69,7 +69,7 @@ public class RealtimeConfig
 
     /// <summary>
     /// Gets or sets the number of tournament rooms a single user may own at the
-    /// same time through <c>!mp make</c>.
+    /// same time through <c>!mp make</c> and the referee hub combined.
     /// </summary>
     [Reloadable]
     public int MaxActiveTournamentRooms { get; set; } = 4;
