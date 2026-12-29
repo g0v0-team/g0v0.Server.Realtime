@@ -2059,6 +2059,9 @@ public abstract class RoomBase : IRoom
             // Clients need to be notified of cancellations in the following code.
         }
 
+        // A referee may stop the countdown or change the map as the delay
+        // expires. Check cancellation again after acquiring the room lock.
+        await RoomLock.WaitAsync();
         try
         {
             if (countdownInfo.StopSource.IsCancellationRequested)
@@ -2075,6 +2078,7 @@ public abstract class RoomBase : IRoom
         }
         finally
         {
+            RoomLock.Release();
             countdownInfo.Dispose();
         }
     }
