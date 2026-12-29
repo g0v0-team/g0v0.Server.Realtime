@@ -248,6 +248,12 @@ public abstract class StandardRoom : RoomBase
         return true;
     }
 
+    /// <inheritdoc />
+    public override Task MoveUser(MultiplayerRoomUser user, byte? slot, int? team)
+        => team != null
+            ? throw new InvalidStateException("Cannot perform this operation with the current match type.")
+            : slot is { } slotId ? ChangeUserSlot(user, slotId) : Task.CompletedTask;
+
     /// <summary>
     /// Changes the slot of the given user.
     /// </summary>

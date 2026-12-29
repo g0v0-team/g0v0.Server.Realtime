@@ -46,6 +46,9 @@ public abstract class RoomBase : IRoom
     /// </summary>
     public const int MaxParticipantsLimit = 16;
 
+    // Task.Delay accepts at most uint.MaxValue - 1 milliseconds.
+    internal const int MaxCountdownSeconds = (int)((uint.MaxValue - 1) / 1000);
+
     private const int HighestOfficialRulesetId = 3;
 
     /// <inheritdoc />
@@ -545,6 +548,25 @@ public abstract class RoomBase : IRoom
     }
 
     /// <inheritdoc />
+    public MultiplayerRoomSettings CloneSettings()
+    {
+        return new MultiplayerRoomSettings
+        {
+            Name = Settings.Name,
+            Password = Settings.Password,
+            MatchType = Settings.MatchType,
+            QueueMode = Settings.QueueMode,
+            AutoSkip = Settings.AutoSkip,
+            AutoStartDuration = Settings.AutoStartDuration,
+            MaxParticipants = Settings.MaxParticipants,
+            PlaylistItemId = Settings.PlaylistItemId,
+        };
+    }
+
+    /// <inheritdoc />
+    public abstract Task MoveUser(MultiplayerRoomUser user, byte? slot, int? team);
+
+    /// <inheritdoc />
     public async Task ChangeRoomSettings(MultiplayerRoomSettings newSettings)
     {
         if (State != MultiplayerRoomState.Open)
@@ -909,6 +931,43 @@ public abstract class RoomBase : IRoom
 
         user.Mods = newModList;
         await Facade.EventDispatcher.PostUserModsChangedAsync(RoomId, user.UserID, newModList);
+    }
+
+    /// <inheritdoc />
+    public async Task StartMatch(TimeSpan? countdown)
+    {
+        // A tournament start timer is a deadline even when no player clicked ready.
+        if (!TournamentMode && Users.All(user => user.State != MultiplayerUserState.Ready))
+        {
+            throw new InvalidStateException("Can't start match when no users are ready.");
+        }
+
+        if (Playlist.Count == 0 || CurrentItem.Expired)
+        {
+            throw new InvalidStateException("No playable beatmap selected.");
+        }
+
+        if (countdown is { } duration)
+        {
+            if (duration.TotalSeconds is < 0 or > MaxCountdownSeconds)
+            {
+                throw new InvalidStateException("Invalid countdown duration.");
+            }
+
+            await StartMatchCountdown(duration);
+            return;
+        }
+
+        await StartMatch();
+    }
+
+    /// <inheritdoc />
+    public Task StopMatchCountdown()
+    {
+        MultiplayerCountdown? countdown = ActiveCountdowns.OfType<MatchStartCountdown>().FirstOrDefault();
+        return countdown == null
+            ? throw new InvalidStateException("No match start countdown is active.")
+            : StopCountdown(countdown.ID);
     }
 
     /// <inheritdoc />

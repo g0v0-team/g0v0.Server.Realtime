@@ -184,6 +184,23 @@ public interface IRoom
     Task ChangeUserRole(int userId, MultiplayerRoomUserRole role);
 
     /// <summary>
+    /// Copies the room's settings so a single field can be changed without
+    /// mutating the room's current instance.
+    /// </summary>
+    /// <returns>The copied settings.</returns>
+    MultiplayerRoomSettings CloneSettings();
+
+    /// <summary>
+    /// Moves a user to a slot and/or team, bypassing the room's slot and team locks.
+    /// </summary>
+    /// <param name="user">The user to move.</param>
+    /// <param name="slot">The slot to move the user to, or <see langword="null"/> to keep the current one.</param>
+    /// <param name="team">The team to move the user to, or <see langword="null"/> to keep the current one.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    /// <exception cref="InvalidStateException">The room's match type does not support the requested move.</exception>
+    Task MoveUser(MultiplayerRoomUser user, byte? slot, int? team);
+
+    /// <summary>
     /// Changes the room settings.
     /// </summary>
     /// <param name="newSettings">The new settings.</param>
@@ -222,6 +239,22 @@ public interface IRoom
     /// <param name="newMods">The new mods.</param>
     /// <returns>A task representing the asynchronous operation.</returns>
     Task ChangeUserMods(int userId, IEnumerable<APIMod> newMods);
+
+    /// <summary>
+    /// Starts the match, optionally after a countdown, applying the shared
+    /// readiness and playlist validation.
+    /// </summary>
+    /// <param name="countdown">The countdown before the start, or <see langword="null"/> to start immediately.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    /// <exception cref="InvalidStateException">No user is ready or no playable beatmap is selected.</exception>
+    Task StartMatch(TimeSpan? countdown);
+
+    /// <summary>
+    /// Stops the active match start countdown.
+    /// </summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    /// <exception cref="InvalidStateException">No match start countdown is active.</exception>
+    Task StopMatchCountdown();
 
     /// <summary>
     /// Starts a match-start countdown.

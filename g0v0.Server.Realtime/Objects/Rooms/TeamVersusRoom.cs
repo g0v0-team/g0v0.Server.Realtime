@@ -27,23 +27,14 @@ public class TeamVersusRoom : StandardRoom
     }
 
     /// <inheritdoc />
-    internal override async Task InitializeMatchState()
+    public override async Task MoveUser(MultiplayerRoomUser user, byte? slot, int? team)
     {
-        MatchState = TeamVersusRoomState.CreateDefault(Settings.MaxParticipants);
-
-        // Assign teams through HandleUserJoined (which calls GetBestAvailableTeam)
-        // rather than assigning here: doing both would re-roll the team of already
-        // assigned users and can put everyone into the same team.
-        foreach (MultiplayerRoomUser user in Users)
+        if (team is not { } teamId)
         {
-            await HandleUserJoined(user);
+            await base.MoveUser(user, slot, team: null);
+            return;
         }
 
-        await Facade.EventDispatcher.PostMatchRoomStateChangedAsync(RoomId, MatchState);
-    }
-
-    internal async Task ChangeUserTeam(MultiplayerRoomUser user, int teamId)
-    {
         if (MatchState is not TeamVersusRoomState teamState)
         {
             throw new InvalidStateException("Room is not a team-versus room.");
@@ -59,12 +50,30 @@ public class TeamVersusRoom : StandardRoom
             throw new InvalidStateException("Referees cannot join teams.");
         }
 
+        // Validate both parts before applying a combined move.
+        await base.MoveUser(user, slot, team: null);
         if (user.MatchState is TeamVersusUserState userState)
         {
             userState.TeamID = teamId;
         }
 
         await Facade.EventDispatcher.PostMatchUserStateChangedAsync(RoomId, user.UserID, user.MatchState);
+    }
+
+    /// <inheritdoc />
+    internal override async Task InitializeMatchState()
+    {
+        MatchState = TeamVersusRoomState.CreateDefault(Settings.MaxParticipants);
+
+        // Assign teams through HandleUserJoined (which calls GetBestAvailableTeam)
+        // rather than assigning here: doing both would re-roll the team of already
+        // assigned users and can put everyone into the same team.
+        foreach (MultiplayerRoomUser user in Users)
+        {
+            await HandleUserJoined(user);
+        }
+
+        await Facade.EventDispatcher.PostMatchRoomStateChangedAsync(RoomId, MatchState);
     }
 
     /// <inheritdoc />
@@ -97,7 +106,7 @@ public class TeamVersusRoom : StandardRoom
                     throw new InvalidStateException("Teams are currently locked.");
                 }
 
-                await ChangeUserTeam(user, changeTeam.TeamID);
+                await MoveUser(user, slot: null, team: changeTeam.TeamID);
                 break;
 
             default:
