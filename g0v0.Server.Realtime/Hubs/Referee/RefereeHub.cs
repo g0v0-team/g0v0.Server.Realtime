@@ -180,7 +180,14 @@ public sealed partial class RefereeHub(
             }
 
             await EnsureActive(targetUserId);
-            await room.Referees.Grant(targetUserId);
+            if (room.Users.Any(user => user.UserID == targetUserId))
+            {
+                await room.ChangeUserRole(targetUserId, MultiplayerRoomUserRole.Referee);
+            }
+            else
+            {
+                await room.Referees.Grant(targetUserId);
+            }
         });
 
     /// <inheritdoc />

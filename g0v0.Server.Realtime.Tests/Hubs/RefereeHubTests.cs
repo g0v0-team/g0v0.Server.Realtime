@@ -165,6 +165,33 @@ public class RefereeHubTests
     }
 
     [Test]
+    public async Task AddingAnExistingPlayerChangesTheirRoleAndAllowsRefereeJoin()
+    {
+        await using HubConnection host = await Connect(1);
+        await using HubConnection player = await Connect(2, "/signalr/multiplayer");
+        await using HubConnection referee = await Connect(2);
+        JsonElement snapshot = await MakeRoom(host);
+        long id = snapshot.GetProperty("room_id").GetInt64();
+        await player.InvokeAsync<MultiplayerRoom>("JoinRoomWithPassword", id, snapshot.GetProperty("password").GetString());
+
+        TaskCompletionSource<MultiplayerRoomUserRole> changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        player.On<int, MultiplayerRoomUserRole>("UserRoleChanged", (userId, role) =>
+        {
+            if (userId == 2)
+            {
+                changed.TrySetResult(role);
+            }
+        });
+
+        await host.InvokeAsync("AddReferee", id, 2);
+        Assert.That(await changed.Task.WaitAsync(TimeSpan.FromSeconds(5)), Is.EqualTo(MultiplayerRoomUserRole.Referee));
+        JsonElement joined = await referee.InvokeAsync<JsonElement>("JoinRoom", id);
+        Assert.That(joined.GetProperty("players").GetArrayLength(), Is.Zero);
+        Assert.That(joined.GetProperty("referees").GetArrayLength(), Is.EqualTo(2));
+        await host.InvokeAsync("CloseRoom", id);
+    }
+
+    [Test]
     public async Task InvitationsRequireJoinAndAreRevokedAcrossConnections()
     {
         await using HubConnection host = await Connect(1);
