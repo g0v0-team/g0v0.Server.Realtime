@@ -1,7 +1,10 @@
 // Copyright (c) GooGuTeam. License under MIT License. See LICENSE in the project root for license information.
 
 using g0v0.Server.Common.Communication;
+using g0v0.Server.Realtime.Manager;
 using g0v0.Server.Realtime.Objects.Rooms;
+using Microsoft.Extensions.Logging;
+using Moq;
 using NUnit.Framework;
 using osu.Game.Online.API;
 using osu.Game.Online.Multiplayer;
@@ -75,6 +78,54 @@ public class RoomManagerTests : MultiplayerTestBase
         Assert.That(async () => await RoomManager.CreateTournamentRoom(CreateRoomRequest(), UserId), Throws.TypeOf<InvalidStateException>());
         await RoomManager.GetAllRooms().First(room => room is { TournamentMode: true, HostUserId: UserId }).Disband();
         Assert.That((await RoomManager.CreateTournamentRoom(CreateRoomRequest(), UserId)).TournamentMode, Is.True);
+    }
+
+    [Test]
+    public async Task FailedTournamentCreationReleasesReservation()
+    {
+        MultiplayerRoom invalid = CreateRoomRequest();
+        invalid.Settings.MatchType = OsuMatchType.Playlists;
+        Assert.That(async () => await RoomManager.CreateTournamentRoom(invalid, UserId), Throws.TypeOf<InvalidStateException>());
+
+        int limit = new RealtimeConfig().MaxActiveTournamentRooms;
+        for (int i = 0; i < limit; i++)
+        {
+            await RoomManager.CreateTournamentRoom(CreateRoomRequest(), UserId);
+        }
+
+        Assert.That(RoomManager.GetAllRooms().Count(), Is.EqualTo(limit));
+    }
+
+    [Test]
+    public async Task RegisteredTournamentDoesNotAlsoCountAsPending()
+    {
+        Mock<ILogger<RoomManager>> logger = new();
+        RoomManager manager = new(logger.Object, ScopeFactory, RoomFacade);
+        int limit = new RealtimeConfig().MaxActiveTournamentRooms;
+        for (int i = 0; i < limit - 2; i++)
+        {
+            await manager.CreateTournamentRoom(CreateRoomRequest(), UserId);
+        }
+
+        // Start the last creation after registration but before the previous call returns.
+        Task<IRoom>? last = null;
+        logger.Setup(log => log.Log(
+            LogLevel.Information,
+            It.IsAny<EventId>(),
+            It.IsAny<It.IsAnyType>(),
+            It.IsAny<Exception?>(),
+            It.IsAny<Func<It.IsAnyType, Exception?, string>>())).Callback(() =>
+        {
+            if (manager.GetAllRooms().Count() == limit - 1)
+            {
+                last = manager.CreateTournamentRoom(CreateRoomRequest(), UserId);
+            }
+        });
+
+        await manager.CreateTournamentRoom(CreateRoomRequest(), UserId);
+        Assert.That(last, Is.Not.Null);
+        await last!;
+        Assert.That(manager.GetAllRooms().Count(), Is.EqualTo(limit));
     }
 
     [Test]
