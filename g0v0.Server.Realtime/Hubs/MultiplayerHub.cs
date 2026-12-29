@@ -314,6 +314,7 @@ public class MultiplayerHub(
             // Countdown control is restricted to the host or a referee.
             switch (request)
             {
+                case SetLockStateRequest:
                 case StartMatchCountdownRequest:
                 case StopCountdownRequest:
                     EnsureHostOrReferee(room);

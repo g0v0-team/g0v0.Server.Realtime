@@ -179,6 +179,9 @@ public class MaxParticipantsAndSlotsTests : MultiplayerTestBase
         // Slot change is now rejected.
         SetUserContext(contextUser2);
         Assert.That(
+            async () => await Hub.SendMatchRequest(new SetLockStateRequest { Locked = false }),
+            Throws.TypeOf<NotHostException>());
+        Assert.That(
             async () => await Hub.SendMatchRequest(new ChangeSlotRequest { SlotID = 4 }),
             Throws.TypeOf<InvalidStateException>());
 
