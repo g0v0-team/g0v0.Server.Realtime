@@ -418,8 +418,12 @@ public abstract class RoomBase : IRoom
             throw new InvalidStateException("Can't kick self.");
         }
 
-        MultiplayerRoomUser user = Users.FirstOrDefault(u => u.UserID == userId)
-                                   ?? throw new InvalidOperationException("Target user is not in the current room.");
+        MultiplayerRoomUser? user = Users.FirstOrDefault(u => u.UserID == userId);
+        if (user == null)
+        {
+            Facade.Logger?.LogDebug("Ignoring kick for user {UserId} who already left room {RoomId}.", userId, RoomId);
+            return;
+        }
 
         if (user.Role == MultiplayerRoomUserRole.Referee)
         {
@@ -1605,6 +1609,20 @@ public abstract class RoomBase : IRoom
 
     private async Task RemoveUserInternal(MultiplayerRoomUser user)
     {
+        // Referee commands bypass MultiplayerHub.LeaveRoom. Release the actual room
+        // subscription here so a kick or close cannot leave a stale room on the player.
+        Players.LazerPlayer? member = Facade.PlayerManager?.GetPlayer<Players.LazerPlayer>(user.UserID, "Lazer");
+        if (member?.State.CurrentRoom == RoomId)
+        {
+            if (member.State.RoomConnectionId is { } connectionId)
+            {
+                await Facade.EventDispatcher.UnsubscribePlayerAsync(RoomId, connectionId);
+            }
+
+            member.State.RoomConnectionId = null;
+            member.State.CurrentRoom = null;
+        }
+
         Users.Remove(user);
         await WithRepository(repo => repo.RemoveUserFromRoom(RoomId, user.UserID));
         if (Facade.NotificationServer != null && ChannelId > 0)
@@ -1666,6 +1684,7 @@ public abstract class RoomBase : IRoom
         CancelEndDateDestruction();
         await WithRepository(repo => repo.SetRoomEndDate(RoomId, DateTimeOffset.UtcNow));
         State = MultiplayerRoomState.Closed;
+        await StopAllCountdowns<MultiplayerCountdown>();
 
         if (OnDisbanded != null)
         {

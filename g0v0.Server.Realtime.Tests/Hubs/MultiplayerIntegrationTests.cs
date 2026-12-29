@@ -68,6 +68,7 @@ public class MultiplayerIntegrationTests
             serviceProvider.GetRequiredService<MultiplayerEventDispatcher>(),
             serviceProvider.GetService<ILogger<RoomFacade>>())
         {
+            PlayerManager = serviceProvider.GetRequiredService<PlayerManager>(),
             RulesetManager = serviceProvider.GetRequiredService<RulesetManager>(),
             RulesetHashValidator = serviceProvider.GetRequiredService<IRulesetHashValidator>(),
         });
@@ -280,6 +281,7 @@ public class MultiplayerIntegrationTests
             serviceProvider.GetRequiredService<MultiplayerEventDispatcher>(),
             serviceProvider.GetService<ILogger<RoomFacade>>())
         {
+            PlayerManager = serviceProvider.GetRequiredService<PlayerManager>(),
             RulesetManager = serviceProvider.GetRequiredService<RulesetManager>(),
             RulesetHashValidator = serviceProvider.GetRequiredService<IRulesetHashValidator>(),
         });

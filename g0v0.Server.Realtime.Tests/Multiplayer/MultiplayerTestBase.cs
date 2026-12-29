@@ -144,6 +144,7 @@ public abstract class MultiplayerTestBase
             NullLogger<RulesetHashValidator>.Instance);
         RoomFacade roomFacade = new(scopeFactory, null!, NullLogger<RoomFacade>.Instance)
         {
+            PlayerManager = PlayerManager,
             RulesetManager = rulesetManager,
             RulesetHashValidator = rulesetHashValidator,
         };

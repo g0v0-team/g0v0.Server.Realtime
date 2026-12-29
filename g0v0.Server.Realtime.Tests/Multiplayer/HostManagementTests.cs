@@ -72,14 +72,14 @@ public class HostManagementTests : MultiplayerTestBase
         SetUserContext(ContextUser);
         await Hub.KickUser(UserId2);
 
+        // A second kick can race a departure and must not broadcast a duplicate event.
+        await Hub.KickUser(UserId2);
+
         // other players received the event.
         Receiver.Verify(r => r.UserKicked(It.Is<MultiplayerRoomUser>(u => u.UserID == UserId2)), Times.Once);
 
-        // The kicked user receives the event twice: once via the unicast
-        // (Clients.User) and once via the room group broadcast, because this
-        // server does not unsubscribe the kicked user from the room group before
-        // broadcasting (the reference server unsubscribes first and expects once).
-        User2Receiver.Verify(r => r.UserKicked(It.Is<MultiplayerRoomUser>(u => u.UserID == UserId2)), Times.Exactly(2));
+        // The target has already left the room group and only gets the unicast.
+        User2Receiver.Verify(r => r.UserKicked(It.Is<MultiplayerRoomUser>(u => u.UserID == UserId2)), Times.Once);
 
         Realtime.Objects.Rooms.IRoom? room = Hub.GetRoom(RoomId);
         Assert.That(room?.Users.All(u => u.UserID != UserId2), Is.True);

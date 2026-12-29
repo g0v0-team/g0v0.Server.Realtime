@@ -116,6 +116,7 @@ public class MultiplayerHub(
         try
         {
             await eventDispatcher.SubscribePlayerAsync(mpRoom.RoomId, Context.ConnectionId);
+            player.State.RoomConnectionId = Context.ConnectionId;
             player.State.CurrentRoom = mpRoom.RoomId;
         }
         catch (Exception subscriptionException)
@@ -195,6 +196,7 @@ public class MultiplayerHub(
             try
             {
                 await eventDispatcher.SubscribePlayerAsync(room.RoomId, Context.ConnectionId);
+                player.State.RoomConnectionId = Context.ConnectionId;
                 player.State.CurrentRoom = room.RoomId;
             }
             catch (Exception subscriptionException)
@@ -249,6 +251,7 @@ public class MultiplayerHub(
         IRoom? room = roomManager.GetRoom(roomId.Value);
         if (room == null)
         {
+            player.State.RoomConnectionId = null;
             player.State.CurrentRoom = null;
             return;
         }
@@ -256,11 +259,8 @@ public class MultiplayerHub(
         await room.RoomLock.WaitAsync();
         try
         {
-            // Unsubscribe before leaving so the leaving client does not receive
-            // its own UserLeft.
-            await eventDispatcher.UnsubscribePlayerAsync(room.RoomId, Context.ConnectionId);
+            // Room removal also handles kicks and referee-initiated closes.
             await room.LeaveRoom(player.PlayerId);
-            player.State.CurrentRoom = null;
         }
         finally
         {

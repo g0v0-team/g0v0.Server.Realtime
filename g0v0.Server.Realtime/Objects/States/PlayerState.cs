@@ -56,6 +56,11 @@ public class PlayerState(IUserActivity userActivity)
         new Dictionary<string, string>(StringComparer.Ordinal);
 
     /// <summary>
+    /// Gets or sets the connection subscribed to the current room, including during reconnect grace.
+    /// </summary>
+    internal string? RoomConnectionId { get; set; }
+
+    /// <summary>
     /// Converts the current state into lazer presence payload format.
     /// </summary>
     /// <returns>The lazer presence payload, or <see langword="null"/> when the player should appear offline.</returns>

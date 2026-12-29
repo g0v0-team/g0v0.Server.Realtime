@@ -469,12 +469,6 @@ public class UserStateManagementTests : MultiplayerTestBase
         Assert.That(async () => await Hub.AbortGameplay(), Throws.TypeOf<InvalidStateException>());
     }
 
-    // Ported with a divergence: the reference expects the kicked user to
-    // receive UserKicked once (unicast, since the reference unsubscribes the
-    // kicked user from the room group before broadcasting). Our server does not
-    // unsubscribe before broadcasting, so the kicked user receives the event
-    // twice (unicast + room group), as already documented in HostManagementTests.
-    // The host receives the event once via the room group.
     [Test]
     public async Task KickUser()
     {
@@ -487,7 +481,7 @@ public class UserStateManagementTests : MultiplayerTestBase
         await Hub.KickUser(UserId2);
 
         UserReceiver.Verify(r => r.UserKicked(It.IsAny<MultiplayerRoomUser>()), Times.Once);
-        User2Receiver.Verify(r => r.UserKicked(It.IsAny<MultiplayerRoomUser>()), Times.Exactly(2));
+        User2Receiver.Verify(r => r.UserKicked(It.IsAny<MultiplayerRoomUser>()), Times.Once);
         UserReceiver.Verify(r => r.UserLeft(It.IsAny<MultiplayerRoomUser>()), Times.Never);
         User2Receiver.Verify(r => r.UserLeft(It.IsAny<MultiplayerRoomUser>()), Times.Never);
     }

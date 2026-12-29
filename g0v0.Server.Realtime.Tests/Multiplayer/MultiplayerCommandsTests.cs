@@ -321,8 +321,17 @@ public class MultiplayerCommandsTests : MultiplayerTestBase
     {
         IRoom room = await CreateRoomWithGuestAsync();
 
+        await room.ChangeUserRole(UserId2, MultiplayerRoomUserRole.Referee);
+        await RunAsync(room, UserId, "timer", "60");
         Assert.That(await RunAsync(room, UserId, "close"), Is.EqualTo("This room is going to be closed."));
         Assert.That(Hub.GetRoom(RoomId), Is.Null);
+        Assert.That(room.ActiveCountdowns, Is.Empty);
+        Assert.That(PlayerManager.GetAllPlayers().All(player => player.State.CurrentRoom == null), Is.True);
+
+        MultiplayerRoom next = await Hub.JoinRoom(RoomId + 1);
+        SetUserContext(ContextUser2);
+        await Hub.JoinRoomExplicit(next.RoomID);
+        Assert.That(Hub.GetRoom(next.RoomID)!.Users, Has.Count.EqualTo(2));
     }
 
     [Test]

@@ -427,8 +427,7 @@ public class MultiplayerHubTests
             Assert.That(room.Users.Any(u => u.UserID == 2), Is.False);
             Assert.That(host.Recorder.UserKickedEvents, Has.Count.EqualTo(1));
 
-            // The kicked user receives the unicast kick plus the group broadcast.
-            Assert.That(guest.Recorder.UserKickedEvents, Has.Count.EqualTo(2));
+            Assert.That(guest.Recorder.UserKickedEvents, Has.Count.EqualTo(1));
         });
     }
 
