@@ -397,6 +397,7 @@ public abstract class RoomBase : IRoom
             throw;
         }
 
+        await MultiplayerRoomEventLogger.PlayerJoinedAsync(Facade.ScopeFactory, Facade.Logger, RoomId, userId);
         return RoomJoinResult.Allowed;
     }
 
@@ -406,6 +407,9 @@ public abstract class RoomBase : IRoom
         MultiplayerRoomUser user = Users.FirstOrDefault(u => u.UserID == userId)
                                    ?? throw new InvalidStateException("User is not in the room.");
 
+        // Log the leave before removal: removing the last user disbands the room,
+        // and the history should show the leave before the disband.
+        await MultiplayerRoomEventLogger.PlayerLeftAsync(Facade.ScopeFactory, Facade.Logger, RoomId, user.UserID);
         await RemoveUserInternal(user);
         await Facade.EventDispatcher.PostUserLeftAsync(RoomId, user);
     }
@@ -432,6 +436,7 @@ public abstract class RoomBase : IRoom
 
         await RemoveUserInternal(user);
         await Facade.EventDispatcher.PostUserKickedAsync(RoomId, user);
+        await MultiplayerRoomEventLogger.PlayerKickedAsync(Facade.ScopeFactory, Facade.Logger, RoomId, user.UserID);
     }
 
     /// <inheritdoc />
@@ -464,6 +469,7 @@ public abstract class RoomBase : IRoom
         HostUserId = newHost.UserID;
         await Facade.EventDispatcher.PostHostChangedAsync(RoomId, newHost.UserID);
         await WithRepository(repo => repo.UpdateRoomHost(RoomId, newHost.UserID));
+        await MultiplayerRoomEventLogger.HostChangedAsync(Facade.ScopeFactory, Facade.Logger, RoomId, newHost.UserID);
     }
 
     /// <inheritdoc />
@@ -1554,6 +1560,16 @@ public abstract class RoomBase : IRoom
                         await Facade.EventDispatcher.PostResultsReadyToGroupAsync(RoomId);
                     }
 
+                    long playedItemId = CurrentItem.ID;
+                    if (anyUserFinishedPlay)
+                    {
+                        await MultiplayerRoomEventLogger.GameCompletedAsync(Facade.ScopeFactory, Facade.Logger, RoomId, playedItemId);
+                    }
+                    else
+                    {
+                        await MultiplayerRoomEventLogger.GameAbortedAsync(Facade.ScopeFactory, Facade.Logger, RoomId, playedItemId);
+                    }
+
                     await HandleGameplayCompleted();
                 }
 
@@ -1588,6 +1604,13 @@ public abstract class RoomBase : IRoom
         if (anyUserPlaying)
         {
             await ChangeRoomState(MultiplayerRoomState.Playing);
+            await MultiplayerRoomEventLogger.GameStartedAsync(
+                Facade.ScopeFactory,
+                Facade.Logger,
+                RoomId,
+                CurrentItem.ID,
+                Settings.MatchType,
+                Users);
         }
         else
         {
@@ -1694,6 +1717,7 @@ public abstract class RoomBase : IRoom
         await WithRepository(repo => repo.SetRoomEndDate(RoomId, DateTimeOffset.UtcNow));
         State = MultiplayerRoomState.Closed;
         await StopAllCountdowns<MultiplayerCountdown>();
+        await MultiplayerRoomEventLogger.RoomDisbandedAsync(Facade.ScopeFactory, Facade.Logger, RoomId, HostUserId);
 
         if (OnDisbanded != null)
         {
