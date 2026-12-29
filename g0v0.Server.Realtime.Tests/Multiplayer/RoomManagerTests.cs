@@ -73,7 +73,7 @@ public class RoomManagerTests : MultiplayerTestBase
         }
 
         Assert.That(async () => await RoomManager.CreateTournamentRoom(CreateRoomRequest(), UserId), Throws.TypeOf<InvalidStateException>());
-        await RoomManager.GetAllRooms().First(room => room.TournamentMode && room.HostUserId == UserId).Disband();
+        await RoomManager.GetAllRooms().First(room => room is { TournamentMode: true, HostUserId: UserId }).Disband();
         Assert.That((await RoomManager.CreateTournamentRoom(CreateRoomRequest(), UserId)).TournamentMode, Is.True);
     }
 
