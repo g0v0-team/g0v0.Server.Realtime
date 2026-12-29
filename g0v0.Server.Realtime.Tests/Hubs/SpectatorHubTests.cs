@@ -571,6 +571,52 @@ public class SpectatorHubTests
         Assert.That(_environment.BeatmapRepository.Lookups, Is.Zero);
     }
 
+    [TestCase(BeatmapOnlineStatus.Ranked, 1)]
+    [TestCase(BeatmapOnlineStatus.Pending, 0)]
+    public async Task NotificationLookupFailurePreservesReplayEligibilityAndEndBroadcast(BeatmapOnlineStatus status, int replayLookups)
+    {
+        _environment.ConfigManager.Get<GameConfig>().EnableAllBeatmapLeaderboard = false;
+        _environment.ConfigManager.Get<RealtimeConfig>().SaveReplays = true;
+        _environment.ScoreRepository.FailLookup = true;
+        TestHubHandle player = await _environment.ConnectAsync(3, "player");
+        TestHubHandle watcher = await _environment.ConnectAsync(9, "watcher");
+        _environment.UserRepository.SetUsername(3, "Player");
+        _environment.UserRepository.SetUsername(9, "Watcher");
+        _environment.BeatmapRepository.SetBeatmap(new DbBeatmap { Id = 42, Checksum = "checksum", Status = status });
+        await watcher.Hub.StartWatchingUser(3);
+        SpectatorState state = new() { RulesetID = 0, BeatmapID = 42, State = SpectatedUserState.Playing };
+        await player.Hub.BeginPlaySessionV2(100, state);
+        await player.Hub.SendFrameDataV2(100, CreateFrameDataBundle(1234, 1));
+
+        await player.Hub.EndPlaySessionV2(100, SpectatedUserState.Passed);
+
+        Assert.That(_environment.BeatmapRepository.ReplayLookups, Is.EqualTo(replayLookups));
+        Assert.That(watcher.Recorder.FinishedPlayingEvents, Is.EqualTo([(3, state)]));
+        Assert.That(player.Recorder.ScoreProcessedEvents, Is.Empty);
+    }
+
+    [TestCase(0)]
+    [TestCase(1)]
+    public async Task UnrankedPlayNotifiesOnlyWithHitsAndSkipsReplay(int hits)
+    {
+        _environment.ConfigManager.Get<GameConfig>().EnableAllBeatmapLeaderboard = false;
+        _environment.ConfigManager.Get<RealtimeConfig>().SaveReplays = true;
+        _environment.ScoreRepository.ProcessedScore = new Score { Id = 77, UserId = 3, Processed = true };
+        TestHubHandle handle = await _environment.ConnectAsync(3, "player");
+        _environment.UserRepository.SetUsername(3, "Player");
+        _environment.BeatmapRepository.SetBeatmap(new DbBeatmap
+        {
+            Id = 42,
+            Checksum = "checksum",
+            Status = BeatmapOnlineStatus.Pending,
+        });
+        await handle.Hub.BeginPlaySessionV2(100, new SpectatorState { RulesetID = 0, BeatmapID = 42, State = SpectatedUserState.Playing });
+        await handle.Hub.SendFrameDataV2(100, CreateFrameDataBundle(1234, hits));
+        await handle.Hub.EndPlaySessionV2(100, SpectatedUserState.Passed);
+        Assert.That(handle.Recorder.ScoreProcessedEvents, Has.Count.EqualTo(hits));
+        Assert.That(_environment.BeatmapRepository.ReplayLookups, Is.Zero);
+    }
+
     [Test]
     public async Task StartWatchingUser_WhenTargetIsOnline_ShouldRegisterWatcherAndNotifyTarget()
     {
@@ -608,7 +654,7 @@ public class SpectatorHubTests
         });
     }
 
-    private static FrameDataBundle CreateFrameDataBundle(long totalScore)
+    private static FrameDataBundle CreateFrameDataBundle(long totalScore, int hits = 0)
     {
         return new FrameDataBundle(
             new FrameHeader(
@@ -616,7 +662,7 @@ public class SpectatorHubTests
                 0.5,
                 100,
                 200,
-                new Dictionary<HitResult, int>(),
+                new Dictionary<HitResult, int> { [HitResult.Great] = hits },
                 new ScoreProcessorStatistics(),
                 DateTimeOffset.Now,
                 [],
@@ -1005,6 +1051,8 @@ public class SpectatorHubTests
 
         public int Lookups { get; private set; }
 
+        public int ReplayLookups { get; private set; }
+
         public void SetBeatmap(DbBeatmap beatmap)
         {
             _beatmapsById[beatmap.Id] = beatmap;
@@ -1029,8 +1077,11 @@ public class SpectatorHubTests
             return Task.FromResult(_beatmapsById.GetValueOrDefault(beatmapId));
         }
 
-        public Task<DbBeatmap?> GetByChecksumAsync(string checksum) =>
-            Task.FromResult(_beatmapsByChecksum.TryGetValue(checksum, out DbBeatmap? value) ? value : null);
+        public Task<DbBeatmap?> GetByChecksumAsync(string checksum)
+        {
+            ReplayLookups++;
+            return Task.FromResult(_beatmapsByChecksum.GetValueOrDefault(checksum));
+        }
 
         public Task<DbBeatmap> GetOrFetchByIdAsync(int beatmapId, g0v0.Server.Common.Fetching.IFetcher fetcher, CancellationToken cancellationToken = default)
             => Task.FromResult(_beatmapsById.TryGetValue(beatmapId, out DbBeatmap? value) ? value : throw new NotSupportedException());
@@ -1051,6 +1102,10 @@ public class SpectatorHubTests
 
     private sealed class FakeScoreRepository : IScoreRepository
     {
+        public Score? ProcessedScore { get; set; }
+
+        public bool FailLookup { get; set; }
+
         public Task<IReadOnlyList<g0v0.Server.Common.Database.Models.Score>> GetUnprocessedScoresAsync(long afterId, int limit, string? type = null) => throw new NotSupportedException();
 
         public Task<int> CountUnprocessedScoresAsync(string? type = null) => throw new NotSupportedException();
@@ -1070,7 +1125,8 @@ public class SpectatorHubTests
 
         public Task<IReadOnlyList<Score>> GetBestByUserIdAndModeAsync(int userId, int mode, int limit) => throw new NotSupportedException();
 
-        public Task<Score?> GetScoreByToken(long scoreToken) => Task.FromResult<Score?>(null);
+        public Task<Score?> GetScoreByToken(long scoreToken)
+            => FailLookup ? throw new TimeoutException() : Task.FromResult(ProcessedScore);
 
         public Task<IReadOnlyList<Score>> GetBeatmapLeaderboardAsync(
             int beatmapId,

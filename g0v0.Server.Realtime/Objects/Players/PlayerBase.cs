@@ -361,7 +361,19 @@ public abstract class PlayerBase(int playerId, IPlayerFacade facade, PlayerState
     {
         Debug.Assert(score != null, "The score to process must not be null.");
 
-        // Do nothing with scores on unranked beatmaps.
+        // if the user never hit anything, further processing that depends on the score existing can be waived because the client won't have submitted the score anyway.
+        // see: https://github.com/ppy/osu/blob/a47ccb8edd2392258b6b7e176b222a9ecd511fc0/osu.Game/Screens/Play/SubmittingPlayer.cs#L281
+        if (!score.ScoreInfo.Statistics.Any(s => s.Key.IsHit() && s.Value > 0))
+        {
+            return;
+        }
+
+        if (facade.ScoreProcessedNotificationService != null)
+        {
+            await facade.ScoreProcessedNotificationService.RegisterForSingleScoreAsync(this, scoreToken);
+        }
+
+        // Only replay storage depends on leaderboard eligibility.
         BeatmapOnlineStatus status = score.ScoreInfo.BeatmapInfo!.Status;
         bool allRanked = false;
         if (facade.ConfigManager != null)
@@ -370,13 +382,6 @@ public abstract class PlayerBase(int playerId, IPlayerFacade facade, PlayerState
         }
 
         if (!allRanked && status is < BeatmapOnlineStatus.Ranked or > BeatmapOnlineStatus.Loved)
-        {
-            return;
-        }
-
-        // if the user never hit anything, further processing that depends on the score existing can be waived because the client won't have submitted the score anyway.
-        // see: https://github.com/ppy/osu/blob/a47ccb8edd2392258b6b7e176b222a9ecd511fc0/osu.Game/Screens/Play/SubmittingPlayer.cs#L281
-        if (!score.ScoreInfo.Statistics.Any(s => s.Key.IsHit() && s.Value > 0))
         {
             return;
         }
@@ -390,13 +395,6 @@ public abstract class PlayerBase(int playerId, IPlayerFacade facade, PlayerState
         if (facade.ScoreUploader != null)
         {
             await facade.ScoreUploader.EnqueueAsync(scoreToken, score);
-        }
-
-        // await scoreProcessedSubscriber.RegisterForSingleScoreAsync(Context.ConnectionId, Context.GetUserId(),
-        //     scoreToken);
-        if (facade.ScoreProcessedNotificationService != null)
-        {
-            await facade.ScoreProcessedNotificationService.RegisterForSingleScoreAsync(this, scoreToken);
         }
     }
 

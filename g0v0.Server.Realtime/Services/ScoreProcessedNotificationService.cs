@@ -61,6 +61,12 @@ public sealed class ScoreProcessedNotificationService
             new EventId(7, nameof(HandleScoreProcessedAsync)),
             "No pending player registration found for score {ScoreId}.");
 
+    private static readonly Action<ILogger, int, long, Exception?> LogRegistrationFailed =
+        LoggerMessage.Define<int, long>(
+            LogLevel.Error,
+            new EventId(8, nameof(RegisterForSingleScoreAsync)),
+            "Failed to register score notification for player {PlayerId} and token {ScoreToken}.");
+
     private readonly ConcurrentDictionary<long, IPlayer> _pendingScores = new();
     private readonly InterProcessCommunicationClient _ipcClient;
     private readonly IServiceScopeFactory _scopeFactory;
@@ -115,6 +121,19 @@ public sealed class ScoreProcessedNotificationService
     {
         ArgumentNullException.ThrowIfNull(player);
 
+        // A failed notification must not prevent replay storage or the end-of-play broadcast.
+        try
+        {
+            await RegisterAsync(player, scoreToken).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            LogRegistrationFailed(_logger, player.PlayerId, scoreToken, exception);
+        }
+    }
+
+    private async Task RegisterAsync(IPlayer player, long scoreToken)
+    {
         Common.Database.Models.Score? score = null;
         DateTime deadline = DateTime.UtcNow + ScoreLookupTimeout;
 
