@@ -41,8 +41,8 @@ public class PlayerManager(
     // source (watcher) -> target (watched)
     private readonly Dictionary<IPlayer, HashSet<IPlayer>> _playerWatching = new();
 
-    // user id -> disconnect grace timer (multiplayer room membership).
-    private readonly Dictionary<int, CancellationTokenSource> _disconnectGraceTimers = new();
+    // Keep membership across a full disconnect, even when the player object is removed.
+    private readonly Dictionary<int, DisconnectGrace> _disconnectGraceTimers = new();
 
     /// <summary>
     /// Gets or sets the grace period during which a disconnected user is kept in
@@ -61,12 +61,19 @@ public class PlayerManager(
     /// <param name="roomId">The room ID the user is currently in.</param>
     /// <param name="gracePeriod">The grace period.</param>
     /// <param name="roomManager">The room manager used to resolve the room.</param>
-    public void StartMultiplayerDisconnectGrace(int userId, long roomId, TimeSpan gracePeriod, RoomManager roomManager)
+    /// <param name="connectionId">The previous room subscription.</param>
+    public void StartMultiplayerDisconnectGrace(int userId, long roomId, TimeSpan gracePeriod, RoomManager roomManager, string connectionId)
     {
-        CancelMultiplayerDisconnectGrace(userId);
-
         CancellationTokenSource cancellationSource = new();
-        _disconnectGraceTimers[userId] = cancellationSource;
+        lock (_lock)
+        {
+            if (_disconnectGraceTimers.Remove(userId, out DisconnectGrace previous))
+            {
+                previous.Cancellation.Cancel();
+            }
+
+            _disconnectGraceTimers[userId] = new DisconnectGrace(roomId, connectionId, cancellationSource);
+        }
 
         _ = Task.Run(
             async () =>
@@ -84,7 +91,10 @@ public class PlayerManager(
                     await room.RoomLock.WaitAsync(cancellationSource.Token).ConfigureAwait(false);
                     try
                     {
-                        await room.LeaveRoom(userId);
+                        if (!cancellationSource.IsCancellationRequested && room.Users.Any(user => user.UserID == userId))
+                        {
+                            await room.LeaveRoom(userId);
+                        }
                     }
                     finally
                     {
@@ -99,15 +109,16 @@ public class PlayerManager(
                 {
                     lock (_lock)
                     {
-                        if (_disconnectGraceTimers.TryGetValue(userId, out CancellationTokenSource? current)
-                            && ReferenceEquals(current, cancellationSource))
+                        if (_disconnectGraceTimers.TryGetValue(userId, out DisconnectGrace current)
+                            && ReferenceEquals(current.Cancellation, cancellationSource))
                         {
                             _disconnectGraceTimers.Remove(userId);
                         }
                     }
+
+                    cancellationSource.Dispose();
                 }
-            },
-            cancellationSource.Token);
+            });
     }
 
     /// <summary>
@@ -118,12 +129,10 @@ public class PlayerManager(
     {
         lock (_lock)
         {
-            if (!_disconnectGraceTimers.Remove(userId, out CancellationTokenSource? cancellationSource))
+            if (_disconnectGraceTimers.Remove(userId, out DisconnectGrace pending))
             {
-                return;
+                pending.Cancellation.Cancel();
             }
-
-            cancellationSource.Cancel();
         }
     }
 
@@ -663,6 +672,21 @@ public class PlayerManager(
 
     #endregion
 
+    /// <summary>
+    /// Gets the previous room subscription while a disconnected player still has a seat.
+    /// </summary>
+    /// <param name="userId">The reconnecting player.</param>
+    /// <returns>The retained subscription, if any.</returns>
+    internal (long RoomId, string ConnectionId)? GetPendingRoomSubscription(int userId)
+    {
+        lock (_lock)
+        {
+            return _disconnectGraceTimers.TryGetValue(userId, out DisconnectGrace pending)
+                ? (pending.RoomId, pending.ConnectionId)
+                : null;
+        }
+    }
+
     private static (int PlayerId, string PlayerServer) PlayerIdentity(IPlayer player) =>
         (player.PlayerId, player.Server);
 
@@ -729,6 +753,8 @@ public class PlayerManager(
             ReleasePresencePublishGate(identity, gate);
         }
     }
+
+    private readonly record struct DisconnectGrace(long RoomId, string ConnectionId, CancellationTokenSource Cancellation);
 
     /// <summary>
     /// A per-identity presence notice gate that is removed once no caller owns or waits on it.

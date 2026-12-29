@@ -44,6 +44,72 @@ public class MultiplayerHubTests
         });
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task ReconnectRestoresRoomEventsAndKickClearsNewSubscription(bool keepMetadataConnection)
+    {
+        MultiplayerHubTestEnvironment environment = new();
+        TestHubHandle host = await environment.ConnectAsync(1, "host");
+        TestHubHandle guest = await environment.ConnectAsync(2, "guest");
+        MultiplayerRoom room = await host.Hub.CreateRoom(CreateRoomRequest(OsuMatchType.HeadToHead));
+        await guest.Hub.JoinRoom(room.RoomID);
+        if (keepMetadataConnection)
+        {
+            await environment.PlayerManager.GetPlayer<LazerPlayer>(2)!.HubConnected("MetadataHub", "metadata");
+        }
+
+        await guest.Hub.OnDisconnectedAsync(exception: null);
+        TestHubHandle restored = await environment.ConnectAsync(2, "restored");
+        Assert.That(environment.PlayerManager.GetPlayer<LazerPlayer>(2)!.State.CurrentRoom, Is.EqualTo(room.RoomID));
+        Assert.That(room.Users, Has.Count.EqualTo(2));
+
+        TestHubHandle third = await environment.ConnectAsync(3, "third");
+        await third.Hub.JoinRoom(room.RoomID);
+        Assert.That(restored.Recorder.UserJoinedEvents.Single().UserID, Is.EqualTo(3));
+        Assert.That(guest.Recorder.UserJoinedEvents, Is.Empty);
+
+        await host.Hub.KickUser(2);
+        Assert.That(restored.Recorder.UserKickedEvents, Has.Count.EqualTo(1));
+        Assert.That(environment.PlayerManager.GetPlayer<LazerPlayer>(2)!.State.CurrentRoom, Is.Null);
+        await third.Hub.LeaveRoom();
+        Assert.That(restored.Recorder.UserLeftEvents, Is.Empty);
+        await restored.Hub.JoinRoom(room.RoomID);
+    }
+
+    [Test]
+    public async Task ReplacingAnActiveConnectionMovesRoomEventsToTheNewConnection()
+    {
+        MultiplayerHubTestEnvironment environment = new();
+        TestHubHandle host = await environment.ConnectAsync(1, "host");
+        MultiplayerRoom room = await host.Hub.CreateRoom(CreateRoomRequest(OsuMatchType.HeadToHead));
+        TestHubHandle replacement = await environment.ConnectAsync(1, "replacement");
+        await host.Hub.OnDisconnectedAsync(exception: null);
+
+        TestHubHandle guest = await environment.ConnectAsync(2, "guest");
+        await guest.Hub.JoinRoom(room.RoomID);
+        Assert.That(replacement.Recorder.UserJoinedEvents.Single().UserID, Is.EqualTo(2));
+        Assert.That(host.Recorder.UserJoinedEvents, Is.Empty);
+    }
+
+    [Test]
+    public async Task ReconnectDoesNotRestoreMembershipAfterKickDuringGracePeriod()
+    {
+        MultiplayerHubTestEnvironment environment = new();
+        TestHubHandle host = await environment.ConnectAsync(1, "host");
+        TestHubHandle guest = await environment.ConnectAsync(2, "guest");
+        MultiplayerRoom room = await host.Hub.CreateRoom(CreateRoomRequest(OsuMatchType.HeadToHead));
+        await guest.Hub.JoinRoom(room.RoomID);
+        await guest.Hub.OnDisconnectedAsync(exception: null);
+        await host.Hub.KickUser(2);
+
+        TestHubHandle restored = await environment.ConnectAsync(2, "restored");
+        Assert.That(environment.PlayerManager.GetPlayer<LazerPlayer>(2)!.State.CurrentRoom, Is.Null);
+        TestHubHandle third = await environment.ConnectAsync(3, "third");
+        await third.Hub.JoinRoom(room.RoomID);
+        Assert.That(restored.Recorder.UserJoinedEvents, Is.Empty);
+        await restored.Hub.JoinRoom(room.RoomID);
+    }
+
     [Test]
     public async Task CreateRoom_AsHost_ReturnsSnapshotAndJoinsGroup()
     {

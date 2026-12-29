@@ -537,6 +537,19 @@ public class LazerPlayer(int playerId, IPlayerFacade facade) : PlayerBase(player
         }
     }
 
+    /// <summary>
+    /// Checks whether a multiplayer connection has been superseded while waiting for the room lock.
+    /// </summary>
+    /// <param name="connectionId">The connection being restored.</param>
+    /// <returns>Whether this connection is still current.</returns>
+    internal bool IsCurrentMultiplayerConnection(string connectionId)
+    {
+        lock (_hubConnectionLock)
+        {
+            return string.Equals(_multiplayerConnectionId, connectionId, StringComparison.Ordinal);
+        }
+    }
+
     private bool HasAnyConnection() =>
         HasAnyHubConnection() || _chatConnectionCount > 0;
 

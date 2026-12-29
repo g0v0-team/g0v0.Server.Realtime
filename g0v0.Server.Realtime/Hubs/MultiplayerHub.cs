@@ -54,8 +54,7 @@ public class MultiplayerHub(
             Clients.Client(staleConnectionId).DisconnectRequested();
         await player.HubConnected(nameof(MultiplayerHub), connectionId);
 
-        // A reconnect cancels any pending disconnect grace timer.
-        PlayerManager.CancelMultiplayerDisconnectGrace(player.PlayerId);
+        await RestoreRoomSubscriptionAsync(player, connectionId);
     }
 
     /// <inheritdoc />
@@ -64,16 +63,15 @@ public class MultiplayerHub(
         LazerPlayer? player = PlayerManager.GetPlayer<LazerPlayer>(Context.GetUserId(), "Lazer");
         if (player != null)
         {
-            bool disconnectedCurrentConnection = await player.HubDisconnected(nameof(MultiplayerHub), Context.ConnectionId, exception);
-
-            // Keep the user in their room across brief connection drops: start a
-            // grace timer which removes them only if they do not reconnect in time.
-            long? roomId = player.State.CurrentRoom;
-            if (disconnectedCurrentConnection && roomId != null)
+            // Register the grace period before the last hub disconnect can remove the player.
+            if (player.State.CurrentRoom is { } roomId
+                && string.Equals(player.State.RoomConnectionId, Context.ConnectionId, StringComparison.Ordinal)
+                && player.IsCurrentMultiplayerConnection(Context.ConnectionId))
             {
-                TimeSpan gracePeriod = GetDisconnectGracePeriod();
-                PlayerManager.StartMultiplayerDisconnectGrace(player.PlayerId, roomId.Value, gracePeriod, roomManager);
+                PlayerManager.StartMultiplayerDisconnectGrace(player.PlayerId, roomId, GetDisconnectGracePeriod(), roomManager, Context.ConnectionId);
             }
+
+            await player.HubDisconnected(nameof(MultiplayerHub), Context.ConnectionId, exception);
         }
 
         await base.OnDisconnectedAsync(exception);
@@ -555,6 +553,57 @@ public class MultiplayerHub(
         if (targetUser.PmFriendsOnly && !await relationshipRepository.IsFollowingAsync(targetUserId, invitingUserId))
         {
             throw new UserBlocksPMsException();
+        }
+    }
+
+    private async Task RestoreRoomSubscriptionAsync(LazerPlayer player, string connectionId)
+    {
+        (long RoomId, string ConnectionId)? pending = PlayerManager.GetPendingRoomSubscription(player.PlayerId);
+        if ((player.State.CurrentRoom ?? pending?.RoomId) is not { } roomId)
+        {
+            return;
+        }
+
+        IRoom? room = roomManager.GetRoom(roomId);
+        if (room == null)
+        {
+            player.State.RoomConnectionId = null;
+            player.State.CurrentRoom = null;
+            PlayerManager.CancelMultiplayerDisconnectGrace(player.PlayerId);
+            return;
+        }
+
+        await room.RoomLock.WaitAsync();
+        try
+        {
+            if (!player.IsCurrentMultiplayerConnection(connectionId))
+            {
+                return;
+            }
+
+            // A kick, closure or grace expiry may have won the race with this reconnect.
+            if (room.State == MultiplayerRoomState.Closed || room.Users.All(user => user.UserID != player.PlayerId))
+            {
+                player.State.RoomConnectionId = null;
+                player.State.CurrentRoom = null;
+                PlayerManager.CancelMultiplayerDisconnectGrace(player.PlayerId);
+                return;
+            }
+
+            string? previous = player.State.RoomConnectionId ?? pending?.ConnectionId;
+            if (previous != null && !string.Equals(previous, connectionId, StringComparison.Ordinal))
+            {
+                await eventDispatcher.UnsubscribePlayerAsync(roomId, previous);
+            }
+
+            await eventDispatcher.SubscribePlayerAsync(roomId, connectionId);
+            player.State.RoomConnectionId = connectionId;
+            player.State.CurrentRoom = roomId;
+            PlayerManager.CancelMultiplayerDisconnectGrace(player.PlayerId);
+        }
+        finally
+        {
+            room.RoomLock.Release();
         }
     }
 
