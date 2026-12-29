@@ -176,11 +176,8 @@ public class MultiplayerHub(
             throw new InvalidStateException("Can't join a room when already in another room.");
         }
 
-        IRoom room = await roomManager.GetOrLoadRoom(roomId)
-                     ?? throw new InvalidStateException("Room not found.");
-
-        await room.RoomLock.WaitAsync();
-        try
+        _ = await roomManager.GetOrLoadRoom(roomId) ?? throw new InvalidStateException("Room not found.");
+        return await roomManager.WithRoom(roomId, async room =>
         {
             // Join performs password, room-state, capacity and ruleset checks
             // before mutating any room state.
@@ -226,13 +223,9 @@ public class MultiplayerHub(
                 player.State.CurrentRoom = null;
                 ExceptionDispatchInfo.Capture(subscriptionException).Throw();
             }
-        }
-        finally
-        {
-            room.RoomLock.Release();
-        }
 
-        return Snapshot(room);
+            return Snapshot(room);
+        });
     }
 
     /// <inheritdoc />
@@ -245,24 +238,14 @@ public class MultiplayerHub(
             return;
         }
 
-        IRoom? room = roomManager.GetRoom(roomId.Value);
-        if (room == null)
+        if (roomManager.GetRoom(roomId.Value) == null)
         {
             player.State.RoomConnectionId = null;
             player.State.CurrentRoom = null;
             return;
         }
 
-        await room.RoomLock.WaitAsync();
-        try
-        {
-            // Room removal also handles kicks and referee-initiated closes.
-            await room.LeaveRoom(player.PlayerId);
-        }
-        finally
-        {
-            room.RoomLock.Release();
-        }
+        await roomManager.WithRoom(roomId.Value, room => room.LeaveRoom(player.PlayerId));
     }
 
     /// <inheritdoc />
