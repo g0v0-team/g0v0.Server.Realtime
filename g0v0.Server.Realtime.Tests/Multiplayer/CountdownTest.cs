@@ -7,6 +7,7 @@ using Moq;
 using NUnit.Framework;
 using osu.Game.Online.Multiplayer;
 using osu.Game.Online.Multiplayer.Countdown;
+using osu.Game.Online.Rooms;
 
 namespace g0v0.Server.Realtime.Tests.Multiplayer;
 
@@ -273,6 +274,27 @@ public class CountdownTest : MultiplayerTestBase
         Receiver.Verify(r => r.MatchEvent(It.Is<CountdownStoppedEvent>(e => e.ID == countdown1.Object.ID)), Times.Once);
         Receiver.Verify(r => r.MatchEvent(It.Is<CountdownStoppedEvent>(e => e.ID == countdown2.Object.ID)), Times.Never);
         Receiver.Verify(r => r.MatchEvent(It.Is<CountdownStoppedEvent>(e => e.ID == countdown3.Object.ID)), Times.Never);
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task MatchStartDeadlineWithoutReadyPlayers(bool tournament)
+    {
+        MultiplayerRoom request = new(RoomId)
+        {
+            Playlist = [new MultiplayerPlaylistItem { OwnerID = UserId, BeatmapID = 1234, RulesetID = 0 }],
+        };
+        RoomBase room = (RoomBase)await RoomManager.CreateRoom(request, UserId, tournament);
+        await room.JoinRoom(UserId);
+        await room.ChangeUserBeatmapAvailability(UserId, BeatmapAvailability.LocallyAvailable());
+        MultiplayerPlaylistItem current = room.CurrentItem;
+        await room.StartMatchCountdown(TimeSpan.FromMinutes(1));
+        await SkipToEndOfCountdown(room, room.ActiveCountdowns.OfType<MatchStartCountdown>().Single());
+
+        Assert.That(current.Expired, Is.EqualTo(!tournament));
+        Assert.That(room.State, Is.EqualTo(tournament ? MultiplayerRoomState.WaitingForLoad : MultiplayerRoomState.Open));
+        Receiver.Verify(r => r.LoadRequested(), tournament ? Times.Once() : Times.Never());
+        await room.StopAllCountdowns();
     }
 
     [Test]

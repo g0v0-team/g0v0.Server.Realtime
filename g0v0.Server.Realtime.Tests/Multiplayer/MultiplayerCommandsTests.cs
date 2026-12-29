@@ -10,6 +10,7 @@ using osu.Game.Online.Chat;
 using osu.Game.Online.Multiplayer;
 using osu.Game.Online.Multiplayer.Countdown;
 using osu.Game.Online.Multiplayer.MatchTypes.TeamVersus;
+using osu.Game.Online.Rooms;
 using OsuMatchType = osu.Game.Online.Rooms.MatchType;
 
 namespace g0v0.Server.Realtime.Tests.Multiplayer;
@@ -275,6 +276,33 @@ public class MultiplayerCommandsTests : MultiplayerTestBase
         Assert.That(await RunAsync(room, UserId, "start"), Is.EqualTo("Can't start match when no users are ready."));
     }
 
+    [TestCase("start")]
+    [TestCase("start", "0")]
+    public async Task RefereeCanStartTournamentImmediatelyWithoutReadyUsers(params string[] command)
+    {
+        IRoom room = await CreateTournamentRoomAsync();
+        await room.ChangeUserRole(UserId2, MultiplayerRoomUserRole.Referee);
+        await room.ChangeUserBeatmapAvailability(UserId, BeatmapAvailability.LocallyAvailable());
+        await RunAsync(room, UserId2, "start", "60");
+
+        Assert.That(await RunAsync(room, UserId2, command), Is.EqualTo("Started the match."));
+        Assert.That(room.State, Is.EqualTo(MultiplayerRoomState.WaitingForLoad));
+        Assert.That(room.CurrentItem.Expired, Is.False);
+        Assert.That(room.ActiveCountdowns.OfType<MatchStartCountdown>(), Is.Empty);
+        Receiver.Verify(r => r.LoadRequested(), Times.Once);
+        await room.Disband();
+    }
+
+    [Test]
+    public async Task TournamentStartRequiresAPlayableBeatmap()
+    {
+        IRoom room = await RoomManager.CreateRoom(new MultiplayerRoom(RoomId), UserId, tournamentMode: true);
+        await room.JoinRoom(UserId);
+        Assert.That(await RunAsync(room, UserId, "start"), Is.EqualTo("No playable beatmap selected."));
+        Assert.That(await RunAsync(room, UserId, "start", "60"), Is.EqualTo("No playable beatmap selected."));
+        Assert.That(room.ActiveCountdowns, Is.Empty);
+    }
+
     [Test]
     public async Task Start_StartsTheMatch()
     {
@@ -376,6 +404,18 @@ public class MultiplayerCommandsTests : MultiplayerTestBase
         Assert.That(created.Settings.Name, Is.EqualTo("Grand Finals"));
         Assert.That(created.HostUserId, Is.EqualTo(UserId));
         Assert.That(created.ChannelId, Is.GreaterThan(0));
+    }
+
+    private async Task<IRoom> CreateTournamentRoomAsync()
+    {
+        MultiplayerRoom request = new(RoomId)
+        {
+            Playlist = [new MultiplayerPlaylistItem { OwnerID = UserId, BeatmapID = 1234, RulesetID = 0 }],
+        };
+        IRoom room = await RoomManager.CreateRoom(request, UserId, tournamentMode: true);
+        await room.JoinRoom(UserId);
+        await room.JoinRoom(UserId2);
+        return room;
     }
 
     /// <summary>

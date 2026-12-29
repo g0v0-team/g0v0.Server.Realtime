@@ -76,6 +76,9 @@ public sealed class MultiplayerCommands(
     /// </summary>
     private const int DefaultTimerSeconds = 30;
 
+    // Task.Delay accepts at most uint.MaxValue - 1 milliseconds.
+    private const int MaxCountdownSeconds = (int)((uint.MaxValue - 1) / 1000);
+
     /// <summary>
     /// The reply sent when the command is used outside a multiplayer channel.
     /// </summary>
@@ -846,14 +849,20 @@ public sealed class MultiplayerCommands(
     {
         int delay = 0;
         if (args.Length > 1
-            || (args.Length == 1 && (!int.TryParse(args[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out delay) || delay < 0)))
+            || (args.Length == 1 && (!int.TryParse(args[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out delay)
+                                     || delay is < 0 or > MaxCountdownSeconds)))
         {
             return "Usage: !mp start [<time_in_seconds>]";
         }
 
-        if (room.Users.All(user => user.State != MultiplayerUserState.Ready))
+        if (!room.TournamentMode && room.Users.All(user => user.State != MultiplayerUserState.Ready))
         {
             return "Can't start match when no users are ready.";
+        }
+
+        if (room.Playlist.Count == 0 || room.CurrentItem.Expired)
+        {
+            return "No playable beatmap selected.";
         }
 
         if (delay == 0)

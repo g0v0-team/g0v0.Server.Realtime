@@ -896,11 +896,15 @@ public abstract class RoomBase : IRoom
             throw new InvalidStateException("Cannot start an expired playlist item.");
         }
 
-        if (Users.All(u => u.State != MultiplayerUserState.Ready))
+        // A tournament start timer is a deadline even when no player clicked ready.
+        if (!TournamentMode && Users.All(u => u.State != MultiplayerUserState.Ready))
         {
             await HandleGameplayCompleted();
             return;
         }
+
+        // An immediate start supersedes any pending start deadline.
+        await StopAllCountdowns<MatchStartCountdown>();
 
         foreach (MultiplayerRoomUser user in Users)
         {
