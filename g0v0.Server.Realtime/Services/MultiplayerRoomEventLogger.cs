@@ -141,27 +141,29 @@ public static class MultiplayerRoomEventLogger
             ["room_type"] = matchType == OsuMatchType.TeamVersus ? "team_versus" : "head_to_head",
         };
 
-        if (matchType == OsuMatchType.TeamVersus)
+        if (matchType != OsuMatchType.TeamVersus)
         {
-            Dictionary<string, string> teams = new(StringComparer.Ordinal);
-
-            foreach (MultiplayerRoomUser user in users)
-            {
-                switch ((user.MatchState as TeamVersusUserState)?.TeamID)
-                {
-                    case 0:
-                        teams[user.UserID.ToString(CultureInfo.InvariantCulture)] = "red";
-                        break;
-
-                    case 1:
-                        teams[user.UserID.ToString(CultureInfo.InvariantCulture)] = "blue";
-                        break;
-                }
-            }
-
-            payload["teams"] = teams;
+            return JsonSerializer.Serialize(payload);
         }
 
+        Dictionary<string, string> teams = new(StringComparer.Ordinal);
+
+        foreach (MultiplayerRoomUser user in users)
+        {
+            string? team = (user.MatchState as TeamVersusUserState)?.TeamID switch
+            {
+                0 => "red",
+                1 => "blue",
+                _ => null,
+            };
+
+            if (team != null)
+            {
+                teams[user.UserID.ToString(CultureInfo.InvariantCulture)] = team;
+            }
+        }
+
+        payload["teams"] = teams;
         return JsonSerializer.Serialize(payload);
     }
 
