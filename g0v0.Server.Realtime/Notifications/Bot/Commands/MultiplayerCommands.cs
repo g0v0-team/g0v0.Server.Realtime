@@ -111,7 +111,7 @@ public sealed class MultiplayerCommands(
                                     + "Players: !mp host <username>, !mp invite <username>, !mp kick <username>, !mp ban <username>\n"
                                     + "Referees: !mp addref <username>, !mp removeref <username>, !mp listrefs\n"
                                     + "Beatmap: !mp map <beatmap_id> [ruleset_id], !mp mods [acronym ...]\n"
-                                    + "Match: !mp start [seconds], !mp abortstart, !mp abort, !mp timer [seconds] [reason], !mp aborttimer\n"
+                                    + "Match: !mp start [seconds], !mp abortstart, !mp abort, !mp link, !mp timer [seconds] [reason], !mp aborttimer\n"
                                     + "Commands taking <username> also accept #<user_id>.";
 
     /// <summary>
@@ -210,6 +210,7 @@ public sealed class MultiplayerCommands(
         {
             case "settings":
             case "listrefs":
+            case "link":
                 return sender != null || room.HostUserId == senderId;
         }
 
@@ -256,6 +257,7 @@ public sealed class MultiplayerCommands(
             "start" => StartMatchAsync(room, args),
             "abortstart" => AbortStartAsync(room),
             "abort" => AbortMatchAsync(room),
+            "link" => Task.FromResult<string?>(GetRoomLink(room)),
             "timer" => StartTimerAsync(room, args),
             "aborttimer" => AbortTimersAsync(room),
             "close" => CloseRoomAsync(room, senderId),
@@ -1095,6 +1097,19 @@ public sealed class MultiplayerCommands(
     {
         using IServiceScope scope = ScopeFactory.CreateScope();
         return scope.ServiceProvider.GetService<ConfigManager>()?.Get<RealtimeConfig>() ?? new RealtimeConfig();
+    }
+
+    /// <summary>
+    /// Builds the public match history link for a room.
+    /// </summary>
+    /// <param name="room">The room.</param>
+    /// <returns>The reply text containing the history link.</returns>
+    private string GetRoomLink(IRoom room)
+    {
+        using IServiceScope scope = ScopeFactory.CreateScope();
+        GeneralConfig generalConfig = scope.ServiceProvider.GetService<ConfigManager>()?.Get<GeneralConfig>() ?? new GeneralConfig();
+        string roomId = room.RoomId.ToString(CultureInfo.InvariantCulture);
+        return $"Match history: {generalConfig.WebUrl}multiplayer/rooms/{roomId}/events";
     }
 
     /// <summary>

@@ -34,6 +34,12 @@ internal sealed class FakeRoomRepository : IRoomRepository
     public bool FailAddUserToRoom { get; set; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether <see cref="RemoveUserFromRoom"/> should
+    /// throw, simulating a persistence failure during leave.
+    /// </summary>
+    public bool FailRemoveUserFromRoom { get; set; }
+
+    /// <summary>
     /// Gets the participant records of a room.
     /// </summary>
     /// <param name="roomId">The room ID.</param>
@@ -137,6 +143,11 @@ internal sealed class FakeRoomRepository : IRoomRepository
 
     public async Task RemoveUserFromRoom(long roomId, int userId)
     {
+        if (FailRemoveUserFromRoom)
+        {
+            throw new InvalidOperationException("Simulated RemoveUserFromRoom failure.");
+        }
+
         Room? room = _rooms.Find(r => r.Id == roomId) ?? throw new InvalidOperationException($"Room with ID {roomId} does not exist.");
         if (room.EndsAt != null)
         {

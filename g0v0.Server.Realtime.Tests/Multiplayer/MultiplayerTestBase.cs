@@ -58,6 +58,8 @@ public abstract class MultiplayerTestBase
 
     internal FakeChatRepository ChatRepository { get; private set; } = null!;
 
+    internal FakeMultiplayerEventRepository MultiplayerEventRepository { get; private set; } = null!;
+
     /// <summary>
     /// Gets the ruleset manager shared by the test room facade.
     /// </summary>
@@ -126,7 +128,8 @@ public abstract class MultiplayerTestBase
         RelationshipRepository = EnableRelationshipValidation ? new FakeRelationshipRepository() : null;
         UserRepository = EnableRelationshipValidation ? new FakeUserRepository() : null;
         ChatRepository = new FakeChatRepository();
-        FakeMultiplayerScopeFactory scopeFactory = new(RoomRepository, BeatmapRepository, RelationshipRepository, UserRepository, ChatRepository);
+        MultiplayerEventRepository = new FakeMultiplayerEventRepository();
+        FakeMultiplayerScopeFactory scopeFactory = new(RoomRepository, BeatmapRepository, RelationshipRepository, UserRepository, ChatRepository, MultiplayerEventRepository);
         ScopeFactory = scopeFactory;
 
         RulesetManager rulesetManager = new(Path.GetTempPath());
@@ -417,18 +420,20 @@ internal sealed class FakeMultiplayerScopeFactory(
     FakeBeatmapRepository? beatmapRepository = null,
     FakeRelationshipRepository? relationshipRepository = null,
     FakeUserRepository? userRepository = null,
-    IChatRepository? chatRepository = null) : IServiceScopeFactory
+    IChatRepository? chatRepository = null,
+    IMultiplayerEventRepository? multiplayerEventRepository = null) : IServiceScopeFactory
 {
-    public IServiceScope CreateScope() => new FakeScope(roomRepository, beatmapRepository, relationshipRepository, userRepository, chatRepository);
+    public IServiceScope CreateScope() => new FakeScope(roomRepository, beatmapRepository, relationshipRepository, userRepository, chatRepository, multiplayerEventRepository);
 
     private sealed class FakeScope(
         FakeRoomRepository roomRepository,
         FakeBeatmapRepository? beatmapRepository,
         FakeRelationshipRepository? relationshipRepository,
         FakeUserRepository? userRepository,
-        IChatRepository? chatRepository) : IServiceScope
+        IChatRepository? chatRepository,
+        IMultiplayerEventRepository? multiplayerEventRepository) : IServiceScope
     {
-        public IServiceProvider ServiceProvider => new FakeProvider(roomRepository, beatmapRepository, relationshipRepository, userRepository, chatRepository);
+        public IServiceProvider ServiceProvider => new FakeProvider(roomRepository, beatmapRepository, relationshipRepository, userRepository, chatRepository, multiplayerEventRepository);
 
         public void Dispose()
         {
@@ -440,7 +445,8 @@ internal sealed class FakeMultiplayerScopeFactory(
         FakeBeatmapRepository? beatmapRepository,
         FakeRelationshipRepository? relationshipRepository,
         FakeUserRepository? userRepository,
-        IChatRepository? chatRepository) : IServiceProvider
+        IChatRepository? chatRepository,
+        IMultiplayerEventRepository? multiplayerEventRepository) : IServiceProvider
     {
         public object? GetService(Type serviceType)
         {
@@ -454,7 +460,9 @@ internal sealed class FakeMultiplayerScopeFactory(
                             ? userRepository
                             : serviceType == typeof(IChatRepository)
                                 ? chatRepository
-                                : (object?)null;
+                                : serviceType == typeof(IMultiplayerEventRepository)
+                                    ? multiplayerEventRepository
+                                    : (object?)null;
         }
     }
 }

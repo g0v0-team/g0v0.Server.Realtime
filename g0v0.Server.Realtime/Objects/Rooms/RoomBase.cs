@@ -99,6 +99,23 @@ public abstract class RoomBase : IRoom
     /// <inheritdoc />
     public int? HostUserId { get; private set; }
 
+    /// <summary>
+    /// The ID of the last known host, used for match history when the room disbands.
+    /// </summary>
+    private int? _lastKnownHostUserId;
+
+    /// <summary>
+    /// Whether any user reached <see cref="MultiplayerUserState.FinishedPlay"/>
+    /// during the current gameplay round, including users since removed.
+    /// </summary>
+    private bool _anyUserFinishedPlayInRound;
+
+    /// <summary>
+    /// Whether the current gameplay round has started and its terminal match
+    /// history event has not been recorded yet.
+    /// </summary>
+    private bool _gameplayOutcomePending;
+
     private readonly HashSet<int> _bannedUsers = new();
 
     private readonly ConcurrentDictionary<MultiplayerCountdown, CountdownInfo> _trackedCountdowns = new();
@@ -221,6 +238,7 @@ public abstract class RoomBase : IRoom
         ChannelId = room.ChannelId;
         TournamentMode = room.TournamentMode;
         HostUserId = room.HostId;
+        _lastKnownHostUserId = room.HostId;
         Settings = new MultiplayerRoomSettings
         {
             Name = room.Name,
@@ -315,6 +333,8 @@ public abstract class RoomBase : IRoom
             State = MultiplayerUserState.Idle,
         };
 
+        bool becameHost = false;
+
         try
         {
             // Inform clients already in the room before adding the user, so the
@@ -328,6 +348,7 @@ public abstract class RoomBase : IRoom
             if (Host == null)
             {
                 Host = user;
+                becameHost = true;
                 await Facade.EventDispatcher.PostHostChangedAsync(RoomId, user.UserID);
             }
 
@@ -397,6 +418,21 @@ public abstract class RoomBase : IRoom
             throw;
         }
 
+        await MultiplayerRoomEventLogger.PlayerJoinedAsync(Facade.ScopeFactory, Facade.Logger, RoomId, userId);
+
+        if (!becameHost)
+        {
+            return RoomJoinResult.Allowed;
+        }
+
+        int? previousHostUserId = _lastKnownHostUserId;
+        _lastKnownHostUserId = user.UserID;
+
+        if (previousHostUserId != user.UserID)
+        {
+            await MultiplayerRoomEventLogger.HostChangedAsync(Facade.ScopeFactory, Facade.Logger, RoomId, user.UserID);
+        }
+
         return RoomJoinResult.Allowed;
     }
 
@@ -406,7 +442,7 @@ public abstract class RoomBase : IRoom
         MultiplayerRoomUser user = Users.FirstOrDefault(u => u.UserID == userId)
                                    ?? throw new InvalidStateException("User is not in the room.");
 
-        await RemoveUserInternal(user);
+        await RemoveUserInternal(user, UserRemovalKind.Leave);
         await Facade.EventDispatcher.PostUserLeftAsync(RoomId, user);
     }
 
@@ -430,7 +466,7 @@ public abstract class RoomBase : IRoom
             throw new InvalidStateException("Can't kick a referee.");
         }
 
-        await RemoveUserInternal(user);
+        await RemoveUserInternal(user, UserRemovalKind.Kick);
         await Facade.EventDispatcher.PostUserKickedAsync(RoomId, user);
     }
 
@@ -462,8 +498,10 @@ public abstract class RoomBase : IRoom
 
         Host = newHost;
         HostUserId = newHost.UserID;
+        _lastKnownHostUserId = newHost.UserID;
         await Facade.EventDispatcher.PostHostChangedAsync(RoomId, newHost.UserID);
         await WithRepository(repo => repo.UpdateRoomHost(RoomId, newHost.UserID));
+        await MultiplayerRoomEventLogger.HostChangedAsync(Facade.ScopeFactory, Facade.Logger, RoomId, newHost.UserID);
     }
 
     /// <inheritdoc />
@@ -1487,6 +1525,9 @@ public abstract class RoomBase : IRoom
         }
 
         Host = other.Host;
+        _lastKnownHostUserId = other._lastKnownHostUserId;
+        _anyUserFinishedPlayInRound = other._anyUserFinishedPlayInRound;
+        _gameplayOutcomePending = other._gameplayOutcomePending;
         State = other.State;
         Settings = other.Settings;
         ChannelId = other.ChannelId;
@@ -1539,7 +1580,7 @@ public abstract class RoomBase : IRoom
             case MultiplayerRoomState.Playing:
                 if (Users.All(u => u.State != MultiplayerUserState.Playing))
                 {
-                    bool anyUserFinishedPlay = false;
+                    bool anyUserFinishedPlay = _anyUserFinishedPlayInRound;
 
                     foreach (MultiplayerRoomUser? u in Users.Where(u => u.State == MultiplayerUserState.FinishedPlay).ToArray())
                     {
@@ -1553,6 +1594,8 @@ public abstract class RoomBase : IRoom
                     {
                         await Facade.EventDispatcher.PostResultsReadyToGroupAsync(RoomId);
                     }
+
+                    await RecordGameplayOutcomeAsync(CurrentItem.ID, anyUserFinishedPlay);
 
                     await HandleGameplayCompleted();
                 }
@@ -1588,6 +1631,15 @@ public abstract class RoomBase : IRoom
         if (anyUserPlaying)
         {
             await ChangeRoomState(MultiplayerRoomState.Playing);
+            _anyUserFinishedPlayInRound = false;
+            _gameplayOutcomePending = true;
+            await MultiplayerRoomEventLogger.GameStartedAsync(
+                Facade.ScopeFactory,
+                Facade.Logger,
+                RoomId,
+                CurrentItem.ID,
+                Settings.MatchType,
+                Users);
         }
         else
         {
@@ -1605,6 +1657,12 @@ public abstract class RoomBase : IRoom
     protected async Task ChangeAndBroadcastUserState(MultiplayerRoomUser user, MultiplayerUserState state)
     {
         user.State = state;
+
+        if (state == MultiplayerUserState.FinishedPlay)
+        {
+            _anyUserFinishedPlayInRound = true;
+        }
+
         await Facade.EventDispatcher.PostUserStateChangedAsync(RoomId, user.UserID, user.State);
         await HandleUserStateChanged(user);
     }
@@ -1616,7 +1674,7 @@ public abstract class RoomBase : IRoom
         await Facade.EventDispatcher.PostRoomStateChangedAsync(RoomId, newState);
     }
 
-    private async Task RemoveUserInternal(MultiplayerRoomUser user)
+    private async Task RemoveUserInternal(MultiplayerRoomUser user, UserRemovalKind removalKind = UserRemovalKind.None)
     {
         // Referee commands bypass MultiplayerHub.LeaveRoom. Release the actual room
         // subscription here so a kick or close cannot leave a stale room on the player.
@@ -1634,6 +1692,18 @@ public abstract class RoomBase : IRoom
 
         Users.Remove(user);
         await WithRepository(repo => repo.RemoveUserFromRoom(RoomId, user.UserID));
+
+        // Record the departure only after membership removal succeeds, and
+        // before host reassignment or disbanding so history shows it first.
+        if (removalKind == UserRemovalKind.Leave)
+        {
+            await MultiplayerRoomEventLogger.PlayerLeftAsync(Facade.ScopeFactory, Facade.Logger, RoomId, user.UserID);
+        }
+        else if (removalKind == UserRemovalKind.Kick)
+        {
+            await MultiplayerRoomEventLogger.PlayerKickedAsync(Facade.ScopeFactory, Facade.Logger, RoomId, user.UserID);
+        }
+
         if (Facade.NotificationServer != null && ChannelId > 0)
         {
             Players.IPlayer? player = GetPlayer(user.UserID);
@@ -1660,6 +1730,11 @@ public abstract class RoomBase : IRoom
 
         if (Users.Count == 0)
         {
+            if (State == MultiplayerRoomState.Playing)
+            {
+                await RecordGameplayOutcomeAsync(CurrentItem.ID, _anyUserFinishedPlayInRound);
+            }
+
             // Tournament rooms are retained for a grace period after the last
             // participant leaves so the match can be resumed; regular rooms
             // are disbanded immediately.
@@ -1694,6 +1769,7 @@ public abstract class RoomBase : IRoom
         await WithRepository(repo => repo.SetRoomEndDate(RoomId, DateTimeOffset.UtcNow));
         State = MultiplayerRoomState.Closed;
         await StopAllCountdowns<MultiplayerCountdown>();
+        await MultiplayerRoomEventLogger.RoomDisbandedAsync(Facade.ScopeFactory, Facade.Logger, RoomId, _lastKnownHostUserId);
 
         if (OnDisbanded != null)
         {
@@ -2075,6 +2151,41 @@ public abstract class RoomBase : IRoom
     /// <returns>The countdown, or <see langword="null"/> if not found.</returns>
     public MultiplayerCountdown? FindCountdownById(int countdownId)
         => ActiveCountdowns.SingleOrDefault(c => c.ID == countdownId);
+
+    /// <summary>
+    /// Records the terminal match history event of the current gameplay round
+    /// and clears the per-round state. Only the first call in a round records
+    /// an event.
+    /// </summary>
+    /// <param name="playlistItemId">The playlist item that was played.</param>
+    /// <param name="anyUserFinishedPlay">Whether any user finished playing during the round.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    private async Task RecordGameplayOutcomeAsync(long playlistItemId, bool anyUserFinishedPlay)
+    {
+        if (!_gameplayOutcomePending)
+        {
+            return;
+        }
+
+        _gameplayOutcomePending = false;
+        _anyUserFinishedPlayInRound = false;
+
+        if (anyUserFinishedPlay)
+        {
+            await MultiplayerRoomEventLogger.GameCompletedAsync(Facade.ScopeFactory, Facade.Logger, RoomId, playlistItemId);
+        }
+        else
+        {
+            await MultiplayerRoomEventLogger.GameAbortedAsync(Facade.ScopeFactory, Facade.Logger, RoomId, playlistItemId);
+        }
+    }
+
+    private enum UserRemovalKind
+    {
+        None,
+        Leave,
+        Kick,
+    }
 
     private sealed class CountdownInfo : IDisposable
     {

@@ -6,6 +6,7 @@ using g0v0.Server.Common.Database.Models;
 using g0v0.Server.Common.Database.Repository;
 using g0v0.Server.Realtime.Extensions;
 using g0v0.Server.Realtime.Objects.Rooms;
+using g0v0.Server.Realtime.Services;
 using osu.Game.Online.Multiplayer;
 using OsuMatchType = osu.Game.Online.Rooms.MatchType;
 
@@ -116,6 +117,7 @@ public class RoomManager(
         roomInstance.ChannelId = await EnsureRoomChannelAsync(dbRoom);
 
         AddRoom(roomInstance);
+        await MultiplayerRoomEventLogger.RoomCreatedAsync(scopeFactory, logger, roomInstance.RoomId, hostUserId);
         logger.LogInformation(
             "Created room {RoomId} of type {MatchType} hosted by {HostUserId}.",
             roomInstance.RoomId,
