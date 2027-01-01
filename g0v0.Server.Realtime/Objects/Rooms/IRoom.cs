@@ -94,6 +94,11 @@ public interface IRoom
     int? HostUserId { get; }
 
     /// <summary>
+    /// Gets this room's referee grants and connected clients.
+    /// </summary>
+    RoomReferees Referees { get; }
+
+    /// <summary>
     /// Disbands the room: persists an immediate end date, closes it and removes
     /// it from the room manager.
     /// </summary>
@@ -133,6 +138,37 @@ public interface IRoom
     /// <param name="userId">The user ID.</param>
     /// <returns>A task representing the asynchronous operation.</returns>
     Task LeaveRoom(int userId);
+
+    /// <summary>
+    /// Checks eligibility and messaging permissions and sends a room invitation.
+    /// </summary>
+    /// <param name="userId">The invited player.</param>
+    /// <param name="invitedBy">The inviter.</param>
+    /// <returns>The invitation task.</returns>
+    Task InvitePlayer(int userId, int invitedBy);
+
+    /// <summary>
+    /// Removes all participants and closes the room without a retention period.
+    /// </summary>
+    /// <param name="senderId">The moderator closing the room.</param>
+    /// <returns>The closure task.</returns>
+    Task CloseRoom(int senderId);
+
+    /// <summary>
+    /// Revokes an invitation and removes the referee if they have joined.
+    /// </summary>
+    /// <param name="userId">The referee.</param>
+    /// <param name="removedBy">The host revoking the invitation.</param>
+    /// <returns>The removal task.</returns>
+    Task RemoveReferee(int userId, int removedBy);
+
+    /// <summary>
+    /// Kicks and bans a player, rejecting attempts to ban oneself or an active referee.
+    /// </summary>
+    /// <param name="userId">The player to ban.</param>
+    /// <param name="bannedBy">The moderator.</param>
+    /// <returns>The moderation task.</returns>
+    Task BanUserAsync(int userId, int bannedBy);
 
     /// <summary>
     /// Kicks a user from the room.
@@ -176,6 +212,23 @@ public interface IRoom
     Task ChangeUserRole(int userId, MultiplayerRoomUserRole role);
 
     /// <summary>
+    /// Copies the room's settings so a single field can be changed without
+    /// mutating the room's current instance.
+    /// </summary>
+    /// <returns>The copied settings.</returns>
+    MultiplayerRoomSettings CloneSettings();
+
+    /// <summary>
+    /// Moves a user to a slot and/or team, bypassing the room's slot and team locks.
+    /// </summary>
+    /// <param name="user">The user to move.</param>
+    /// <param name="slot">The slot to move the user to, or <see langword="null"/> to keep the current one.</param>
+    /// <param name="team">The team to move the user to, or <see langword="null"/> to keep the current one.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    /// <exception cref="InvalidStateException">The room's match type does not support the requested move.</exception>
+    Task MoveUser(MultiplayerRoomUser user, byte? slot, int? team);
+
+    /// <summary>
     /// Changes the room settings.
     /// </summary>
     /// <param name="newSettings">The new settings.</param>
@@ -214,6 +267,22 @@ public interface IRoom
     /// <param name="newMods">The new mods.</param>
     /// <returns>A task representing the asynchronous operation.</returns>
     Task ChangeUserMods(int userId, IEnumerable<APIMod> newMods);
+
+    /// <summary>
+    /// Starts the match, optionally after a countdown, applying the shared
+    /// readiness and playlist validation.
+    /// </summary>
+    /// <param name="countdown">The countdown before the start, or <see langword="null"/> to start immediately.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    /// <exception cref="InvalidStateException">No user is ready or no playable beatmap is selected.</exception>
+    Task StartMatch(TimeSpan? countdown);
+
+    /// <summary>
+    /// Stops the active match start countdown.
+    /// </summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    /// <exception cref="InvalidStateException">No match start countdown is active.</exception>
+    Task StopMatchCountdown();
 
     /// <summary>
     /// Starts a match-start countdown.

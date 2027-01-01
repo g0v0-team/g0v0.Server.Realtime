@@ -4,6 +4,7 @@ using System.Collections.Concurrent;
 using g0v0.Server.Common.Communication;
 using g0v0.Server.Common.Database.Models;
 using g0v0.Server.Common.Database.Repository;
+using g0v0.Server.Common.Fetching;
 using g0v0.Server.Realtime.Extensions;
 using g0v0.Server.Realtime.Objects.Rooms;
 using g0v0.Server.Realtime.Services;
@@ -21,6 +22,8 @@ public class RoomManager(
     IRoomFacade roomFacade)
 {
     private readonly ConcurrentDictionary<long, IRoom> _rooms = new();
+    private readonly Dictionary<int, int> _pendingTournaments = new();
+    private readonly Lock _creationLock = new();
 
     /// <summary>
     /// Gets the room with the given ID.
@@ -46,7 +49,7 @@ public class RoomManager(
                 return Task.CompletedTask;
             };
 
-            roomBase.OnMatchTypeChanged = newType => ChangeMatchType(roomBase.RoomId, newType);
+            roomBase.OnMatchTypeChanged = newType => ChangeMatchTypeLocked(roomBase, newType);
         }
 
         _rooms[room.RoomId] = room;
@@ -75,56 +78,10 @@ public class RoomManager(
         int hostUserId,
         bool tournamentMode = false)
     {
-        using IServiceScope scope = scopeFactory.CreateScope();
-        IRoomRepository roomRepository = scope.ServiceProvider.GetRequiredService<IRoomRepository>();
-
-        if (!Enum.IsDefined(room.Settings.QueueMode))
-        {
-            throw new InvalidStateException("Invalid queue mode selected.");
-        }
-
-        // Validate the playlist items' mods before persisting the room.
-        if (roomFacade.RulesetManager != null)
-        {
-            foreach (osu.Game.Online.Rooms.MultiplayerPlaylistItem item in room.Playlist)
-            {
-                if (item.Freestyle && item.AllowedMods.Any())
-                {
-                    throw new InvalidStateException("Cannot enqueue freestyle item with mods.");
-                }
-
-                item.EnsureModsValid(roomFacade.RulesetManager);
-            }
-        }
-
-        Room dbRoom = await roomRepository.CreateRoom(room, hostUserId, ServerIdentify.Realtime, G0V0RoomCategory.Realtime, tournamentMode);
-
-        IRoom roomInstance;
-        try
-        {
-            roomInstance = CreateRoomInstance(dbRoom, room.Settings.MatchType);
-
-            // Initialise the match-type specific state.
-            await ((RoomBase)roomInstance).InitializeMatchState();
-        }
-        catch
-        {
-            // Clean up the orphaned database room so failed creations do not leak.
-            await roomRepository.DeleteRoom(dbRoom.Id);
-            throw;
-        }
-
-        roomInstance.ChannelId = await EnsureRoomChannelAsync(dbRoom);
-
-        AddRoom(roomInstance);
-        await MultiplayerRoomEventLogger.RoomCreatedAsync(scopeFactory, logger, roomInstance.RoomId, hostUserId);
-        logger.LogInformation(
-            "Created room {RoomId} of type {MatchType} hosted by {HostUserId}.",
-            roomInstance.RoomId,
-            room.Settings.MatchType,
-            hostUserId);
-
-        return roomInstance;
+        IRoom created = await PrepareRoom(room, hostUserId, tournamentMode);
+        AddRoom(created);
+        await LogRoomCreatedAsync(created, hostUserId);
+        return created;
     }
 
     /// <summary>
@@ -188,66 +145,224 @@ public class RoomManager(
     /// <param name="newType">The new match type.</param>
     /// <returns>The new room instance.</returns>
     /// <exception cref="InvalidStateException">The room does not exist or the match type is unsupported.</exception>
-    public async Task<IRoom> ChangeMatchType(long roomId, OsuMatchType newType)
-    {
-        if (!_rooms.TryGetValue(roomId, out IRoom? existing))
-        {
-            throw new InvalidStateException("Room not found.");
-        }
-
-        if (newType is not (OsuMatchType.HeadToHead or OsuMatchType.TeamVersus))
-        {
-            throw new InvalidStateException("Invalid match type selected.");
-        }
-
-        RoomBase oldRoom = (RoomBase)existing;
-
-        // The lock may already be held by the caller (e.g. when invoked through
-        // OnMatchTypeChanged from ChangeRoomSettings, which runs inside the room
-        // lock). SemaphoreSlim is not re-entrant, so only acquire it when free.
-        bool lockTaken = await oldRoom.RoomLock.WaitAsync(0);
-        try
-        {
-            // Update the database record in place (type field only); the record
-            // itself is not deleted and recreated.
-            MultiplayerRoomSettings updatedSettings = oldRoom.Settings;
-            updatedSettings.MatchType = newType;
-            await oldRoom.UpdateRoomSettings(updatedSettings);
-
-            // Build the new instance from the same database room (same id/settings).
-            using IServiceScope scope = scopeFactory.CreateScope();
-            IRoomRepository roomRepository = scope.ServiceProvider.GetRequiredService<IRoomRepository>();
-            Room dbRoom = await roomRepository.GetRoom(roomId, ServerIdentify.Realtime)
-                          ?? throw new InvalidStateException("Room not found.");
-
-            IRoom newInstance = CreateRoomInstance(dbRoom, newType);
-
-            // Migrate live in-memory state (users, host, playlist, bans) and
-            // initialise the new match-type specific state.
-            await ((RoomBase)newInstance).CopyStateFrom(oldRoom);
-
-            // Swap the registry entry and wire callbacks on the replacement.
-            oldRoom.OnDisbanded = null;
-            oldRoom.OnMatchTypeChanged = null;
-            AddRoom(newInstance);
-
-            logger.LogInformation("Room {RoomId} changed match type to {MatchType}.", roomId, newType);
-            return newInstance;
-        }
-        finally
-        {
-            if (lockTaken)
-            {
-                oldRoom.RoomLock.Release();
-            }
-        }
-    }
+    public Task<IRoom> ChangeMatchType(long roomId, OsuMatchType newType)
+        => WithRoom(roomId, room => ChangeMatchTypeLocked((RoomBase)room, newType));
 
     /// <summary>
     /// Gets all currently active rooms.
     /// </summary>
     /// <returns>All currently active rooms.</returns>
     public IEnumerable<IRoom> GetAllRooms() => _rooms.Values.ToArray();
+
+    internal Task WithRoom(long roomId, Func<IRoom, Task> action)
+        => WithRoom(roomId, async room =>
+        {
+            await action(room);
+            return true;
+        });
+
+    internal async Task<T> WithRoom<T>(long roomId, Func<IRoom, Task<T>> action)
+    {
+        // A queued command may have been waiting while a settings change
+        // replaced the match implementation. Never mutate the retired room.
+        while (true)
+        {
+            IRoom room = GetRoom(roomId) ?? throw new InvalidStateException("Room not found.");
+            await room.RoomLock.WaitAsync();
+            try
+            {
+                if (GetRoom(roomId) == room)
+                {
+                    return await action(room);
+                }
+            }
+            finally
+            {
+                room.RoomLock.Release();
+            }
+        }
+    }
+
+    // The quota check and publication must be atomic across !mp and all referee connections.
+    internal async Task<IRoom> CreateTournamentRoom(MultiplayerRoom room, int hostUserId)
+    {
+        if (string.IsNullOrWhiteSpace(room.Settings.Name) || room.Settings.Name.Length > RoomBase.MaxNameLength)
+        {
+            throw new InvalidStateException("Invalid room name.");
+        }
+
+        if (room.Settings.MaxParticipants is < 2 or > RoomBase.MaxParticipantsLimit)
+        {
+            throw new InvalidStateException($"Max participants must be between 2 and {RoomBase.MaxParticipantsLimit}.");
+        }
+
+        lock (_creationLock)
+        {
+            int limit = (roomFacade.ConfigManager?.Get<RealtimeConfig>() ?? new RealtimeConfig()).MaxActiveTournamentRooms;
+            int pending = _pendingTournaments.GetValueOrDefault(hostUserId);
+            if (pending + _rooms.Values.Count(r => r.TournamentMode && r.HostUserId == hostUserId) >= limit)
+            {
+                throw new InvalidStateException("You've reached the maximum active tournament rooms limit.");
+            }
+
+            _pendingTournaments[hostUserId] = pending + 1;
+        }
+
+        IRoom created;
+        try
+        {
+            created = await PrepareRoom(room, hostUserId, tournamentMode: true);
+        }
+        catch
+        {
+            lock (_creationLock)
+            {
+                ReleaseTournamentReservation(hostUserId);
+            }
+
+            throw;
+        }
+
+        // Quota checks must see either the reservation or the registered room.
+        lock (_creationLock)
+        {
+            ReleaseTournamentReservation(hostUserId);
+            AddRoom(created);
+        }
+
+        await LogRoomCreatedAsync(created, hostUserId);
+        return created;
+    }
+
+    internal async Task<Beatmap?> GetBeatmapAsync(int beatmapId, IServiceScopeFactory? lookupScope = null)
+    {
+        using IServiceScope scope = (lookupScope ?? scopeFactory).CreateScope();
+        IBeatmapRepository? repository = scope.ServiceProvider.GetService<IBeatmapRepository>();
+        if (repository == null || beatmapId <= 0)
+        {
+            return null;
+        }
+
+        IFetcher? fetcher = scope.ServiceProvider.GetService<IFetcher>();
+        try
+        {
+            return fetcher == null
+                ? await repository.GetByIdAsync(beatmapId)
+                : await repository.GetOrFetchByIdAsync(beatmapId, fetcher);
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(exception, "Could not fetch beatmap {BeatmapId}.", beatmapId);
+            return null;
+        }
+    }
+
+    private void ReleaseTournamentReservation(int hostUserId)
+    {
+        if (--_pendingTournaments[hostUserId] == 0)
+        {
+            _pendingTournaments.Remove(hostUserId);
+        }
+    }
+
+    private async Task LogRoomCreatedAsync(IRoom room, int hostUserId)
+    {
+        await MultiplayerRoomEventLogger.RoomCreatedAsync(scopeFactory, logger, room.RoomId, hostUserId);
+        logger.LogInformation(
+            "Created room {RoomId} of type {MatchType} hosted by {HostUserId}.",
+            room.RoomId,
+            room.Settings.MatchType,
+            hostUserId);
+    }
+
+    private async Task<IRoom> PrepareRoom(MultiplayerRoom room, int hostUserId, bool tournamentMode)
+    {
+        using IServiceScope scope = scopeFactory.CreateScope();
+        IRoomRepository roomRepository = scope.ServiceProvider.GetRequiredService<IRoomRepository>();
+
+        if (!Enum.IsDefined(room.Settings.QueueMode))
+        {
+            throw new InvalidStateException("Invalid queue mode selected.");
+        }
+
+        // Validate the playlist items' mods before persisting the room.
+        if (roomFacade.RulesetManager != null)
+        {
+            foreach (osu.Game.Online.Rooms.MultiplayerPlaylistItem item in room.Playlist)
+            {
+                if (item.Freestyle && item.AllowedMods.Any())
+                {
+                    throw new InvalidStateException("Cannot enqueue freestyle item with mods.");
+                }
+
+                item.EnsureModsValid(roomFacade.RulesetManager);
+            }
+        }
+
+        Room dbRoom = await roomRepository.CreateRoom(room, hostUserId, ServerIdentify.Realtime, G0V0RoomCategory.Realtime, tournamentMode);
+
+        IRoom roomInstance;
+        try
+        {
+            roomInstance = CreateRoomInstance(dbRoom, room.Settings.MatchType);
+
+            // Initialise the match-type specific state.
+            await ((RoomBase)roomInstance).InitializeMatchState();
+        }
+        catch
+        {
+            // Clean up the orphaned database room so failed creations do not leak.
+            await roomRepository.DeleteRoom(dbRoom.Id);
+            throw;
+        }
+
+        roomInstance.ChannelId = await EnsureRoomChannelAsync(dbRoom);
+
+        if (tournamentMode)
+        {
+            await roomInstance.Referees.Grant(hostUserId, notify: false);
+        }
+
+        return roomInstance;
+    }
+
+    private async Task<IRoom> ChangeMatchTypeLocked(RoomBase oldRoom, OsuMatchType newType)
+    {
+        if (newType is not (OsuMatchType.HeadToHead or OsuMatchType.TeamVersus))
+        {
+            throw new InvalidStateException("Invalid match type selected.");
+        }
+
+        long roomId = oldRoom.RoomId;
+
+        // Update the database record in place (type field only); the record
+        // itself is not deleted and recreated.
+        if (oldRoom.Settings.MatchType != newType)
+        {
+            oldRoom.Settings.MatchType = newType;
+            await oldRoom.UpdateRoomSettings(oldRoom.Settings);
+        }
+
+        // Build the new instance from the same database room (same id/settings).
+        using IServiceScope scope = scopeFactory.CreateScope();
+        IRoomRepository roomRepository = scope.ServiceProvider.GetRequiredService<IRoomRepository>();
+        Room dbRoom = await roomRepository.GetRoom(roomId, ServerIdentify.Realtime)
+                      ?? throw new InvalidStateException("Room not found.");
+
+        IRoom newInstance = CreateRoomInstance(dbRoom, newType);
+
+        // Migrate live in-memory state (users, host, playlist, bans) and
+        // initialise the new match-type specific state.
+        await ((RoomBase)newInstance).CopyStateFrom(oldRoom);
+
+        // Swap the registry entry and wire callbacks on the replacement.
+        oldRoom.OnDisbanded = null;
+        oldRoom.OnMatchTypeChanged = null;
+        AddRoom(newInstance);
+
+        logger.LogInformation("Room {RoomId} changed match type to {MatchType}.", roomId, newType);
+        return newInstance;
+    }
 
     /// <summary>
     /// Creates a room instance of the given match type.

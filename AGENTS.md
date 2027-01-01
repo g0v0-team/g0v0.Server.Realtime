@@ -63,7 +63,10 @@ Enforced by `.editorconfig`, `.globalconfig`, `stylecop.json`, and the shared `D
 Entrypoint: `g0v0.Server.Realtime/Program.cs`. Wiring order matters — `ConfigurationManager` (constructed from `IHostEnvironment.ContentRootPath` via `WebPathProvider`) is registered first so `AddRepositories`, `AddStorage`, `AddRedis`, etc. (extension methods from `Common`) can resolve it.
 
 SignalR specifics:
-- MessagePack protocol only. JSON is explicitly removed in `Program.cs`'s `ConfigureClientHubOptions` because some union types don't round-trip through JSON.
+- Lazer hubs use MessagePack only. `Program.ConfigureClientHubOptions` removes JSON because some union types do not round-trip through it.
+- `RefereeHub` uses JSON only at `/signalr/referee`. It requires a verified user and the
+  `multiplayer.write_manage` scope. Each connection can manage multiple rooms. `RoomReferees` keeps grants separate
+  from active group subscriptions. The multiplayer and referee hub groups use the same group name in separate hubs.
 - `SignalRUnionWorkaroundResolver.OPTIONS` (from `Common`) is required for derived match-state messages.
 - `IUserIdProvider` is replaced by `JwtUserIdProvider` (`JwtUserIdProvider.cs`). It reads only Common's database-verified
   `OAuthClaimTypes.UserId` (`osu_user_id`) claim; `HubCallerContextExtensions.GetUserId()` reads the resulting
@@ -167,6 +170,8 @@ Background services (`Services/`):
 NUnit 4 + `Microsoft.NET.Test.Sdk` 17. No real DB/Redis/S3 — tests construct everything in-process:
 
 - `SpectatorHubTests` and `MetadataHubTests` each define a nested `*TestEnvironment` plus fake `IHubContext`, `IHubCallerClients`, `HubCallerContext`, `IGroupManager`, repositories (`Fake*Repository`), `IStorageService`, and IPC transport. When adding a hub test, extend the existing environment rather than instantiating a real `SignalR` pipeline.
+- `RefereeHubTests` exercises real SignalR JSON and MessagePack clients together with database-backed JWT validation
+  using the fake OAuth repository. It covers room grants, reconnects, moderation and gameplay events.
 - `MultiplayerHubTests` mirrors this pattern with `MultiplayerHubTestInfrastructure` (router + `RecordingMultiplayerClient` + `FakeRoomRepository` + `FakeScopeFactory`). The router aliases a user id to its connection id recorder so unicast (`Clients.User`) and group events land on the same recorder. `MultiplayerIntegrationTests` spins up a real `TestServer` + `HubConnection` with the MessagePack protocol for genuine multi-client collaboration tests (head-to-head full lifecycle, team-versus teams, kick, wrong password); the test host registers `FakeRoomRepository` as `IRoomRepository` and a no-op IPC transport, and the client URL carries `?userId=` for `IUserIdProvider`.
 - Each environment writes a throwaway `config/` tree under `Path.GetTempPath()` and points a new `ConfigurationManager` at it. Honor this pattern — `ConfigurationManager` requires real files on disk.
 - `ScoreProcessedNotificationService.ScoreLookupTimeout` / `ScoreLookupRetryDelay` are deliberately exposed so tests can shrink them to milliseconds; keep them settable.

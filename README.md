@@ -24,7 +24,7 @@ each feature.
     - [x] Standard Play
     - [x] Tournament management commands (`!mp`)
     - [ ] Ranked Play
-  - [ ] RefereeHub
+  - [x] RefereeHub (JSON)
 - [x] Chatting (NotificationServer)
   - [x] Channels, messages and silences (REST API)
   - [x] Real-time chat and notification events (`/notification-server` WebSocket)
@@ -165,7 +165,7 @@ All configurations are hot-reloadable at runtime.
 | `GuestPlaylistLimit`               | int      | `3`        | Max playlist items a guest may enqueue (restart required)                                                  |
 | `MultiplayerDisconnectGracePeriod` | TimeSpan | `00:00:30` | How long a disconnected user is kept in their room before removal (hot-reloadable)                         |
 | `TournamentRoomRetentionPeriod`    | TimeSpan | `00:30:00` | How long an empty tournament room is retained before being destroyed (hot-reloadable)                      |
-| `MaxActiveTournamentRooms`         | int      | `4`        | Max number of tournament rooms a single user may own through `!mp make` (hot-reloadable)                   |
+| `MaxActiveTournamentRooms`         | int      | `4`        | Max number of tournament rooms a single user may own through `!mp make` and RefereeHub combined (hot-reloadable) |
 | `Sentry.Dsn`                       | string   | `""`       | Sentry DSN; Sentry is enabled automatically when this is non-empty (secret, git-ignored; restart required) |
 | `Sentry.Environment`               | string   | `""`       | Sentry environment tag; empty falls back to `ASPNETCORE_ENVIRONMENT` (restart required)                    |
 | `Sentry.TracesSampleRate`          | double   | `0.1`      | Performance-trace sampling rate 0.0–1.0 (restart required)                                                 |
@@ -307,6 +307,37 @@ Rooms created with `!mp make` start empty: join the room from the multiplayer lo
 edit the room's playlist. Replies longer than `MessageLengthLimit` (`config/chat.json`) are delivered as several
 messages instead of being truncated.
 
+### RefereeHub
+
+Connect a SignalR client using the JSON protocol to `/signalr/referee`.
+Use a user access token with the `multiplayer.write_manage` scope. The endpoint accepts a bearer header or
+the SignalR `access_token` query parameter. The three lazer hubs continue to use MessagePack.
+
+A referee can manage multiple rooms on one connection. For example, with a connected JavaScript SignalR client,
+
+```js
+connection.on("MatchStarted", ({ room_id, playlist_item_id }) => {
+    console.log(room_id, playlist_item_id);
+});
+const room = await connection.invoke("MakeRoom", {
+    name: "Grand Finals",
+    beatmap_id: 1234,
+    ruleset_id: 0,
+    max_participants: 16
+});
+await connection.invoke("ChangeRoomSettings", room.room_id, { type: "team_versus" });
+await connection.invoke("AddReferee", room.room_id, 42);
+```
+
+`MakeRoom` joins the creator as a referee and returns a snapshot including the random password and
+`chat_channel_id`. Only the host can add or remove other referees. An invited referee receives
+`RefereeInvited` and must call `JoinRoom(roomId)` before managing the room. When establishing a new connection,
+use `ListRooms()` and rejoin the desired entries in `room_ids`. Grants live in memory for the room's lifetime.
+Closing a room revokes its grants. The same room operations also serve gameplay and `!mp` commands.
+
+See [server methods](g0v0.Server.Realtime/Hubs/Referee/IRefereeHubServer.cs) and
+[client events](g0v0.Server.Realtime/Hubs/Referee/IRefereeHubClient.cs) for the full contract.
+
 ### Run and connect to the server.
 
 ```bash
@@ -318,6 +349,7 @@ Then you can run the server and connect to it with lazer. The url path is same a
 - Spectator Url: `/signalr/spectator`
 - Metadata Url: `/signalr/metadata`
 - Multiplayer Url: `/signalr/multiplayer`
+- Referee URL (JSON) `/signalr/referee`
 - Notification Url: `/notification-server` (WebSocket)
 
 ## Docker

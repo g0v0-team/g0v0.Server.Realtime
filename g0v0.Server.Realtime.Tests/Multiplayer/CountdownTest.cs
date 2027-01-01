@@ -81,6 +81,36 @@ public class CountdownTest : MultiplayerTestBase
     }
 
     [Test]
+    public async Task StoppingCountdownUnderRoomLockWinsAgainstQueuedCompletion()
+    {
+        await Hub.JoinRoom(RoomId);
+        RoomBase room = (RoomBase)Hub.GetRoom(RoomId)!;
+        bool completed = false;
+        Task completion;
+        await room.RoomLock.WaitAsync();
+        try
+        {
+            MatchStartCountdown countdown = new() { TimeRemaining = TimeSpan.Zero };
+            await room.StartCountdown(countdown, () =>
+            {
+                completed = true;
+                return Task.CompletedTask;
+            });
+
+            completion = GetCountdownTask(room, countdown);
+            Assert.That(completion.IsCompleted, Is.False);
+            await room.StopCountdown(countdown);
+        }
+        finally
+        {
+            room.RoomLock.Release();
+        }
+
+        await completion;
+        Assert.That(completed, Is.False);
+    }
+
+    [Test]
     public async Task CallbackNotInvokedWhenCountdownStopped()
     {
         await Hub.JoinRoom(RoomId);
@@ -153,12 +183,7 @@ public class CountdownTest : MultiplayerTestBase
         Task task1 = GetCountdownTask(room, countdown1);
         Task task2 = GetCountdownTask(room, countdown2);
 
-        // g0v0's RoomBase.RunCountdown completes countdowns without taking the
-        // room lock (unlike the reference server), so countdown completions are
-        // staggered to avoid two background tasks mutating ActiveCountdowns at
-        // the same instant.
-        await task1;
-        await task2;
+        await Task.WhenAll(task1, task2);
 
         Assert.That(callbackInvoked1, Is.True);
         Assert.That(callbackInvoked2, Is.True);
@@ -190,16 +215,7 @@ public class CountdownTest : MultiplayerTestBase
             return Task.CompletedTask;
         });
 
-        Task task1 = SkipToEndOfCountdown(room, countdown1);
-
-        // g0v0's RoomBase.RunCountdown completes countdowns without taking the
-        // room lock (unlike the reference server), so the countdowns are skipped
-        // and awaited one at a time to avoid two background tasks mutating
-        // ActiveCountdowns at the same instant.
-        await task1;
-
-        Task task2 = SkipToEndOfCountdown(room, countdown2);
-        await task2;
+        await Task.WhenAll(SkipToEndOfCountdown(room, countdown1), SkipToEndOfCountdown(room, countdown2));
 
         Assert.That(callbackInvoked1, Is.True);
         Assert.That(callbackInvoked2, Is.True);
@@ -231,11 +247,6 @@ public class CountdownTest : MultiplayerTestBase
             return Task.CompletedTask;
         });
 
-        // g0v0's RoomBase.RunCountdown completes countdowns without taking the
-        // room lock (unlike the reference server), so stopping countdown1 fully
-        // (cancelling its stop token) before any other countdown completes is
-        // guaranteed to suppress its callback. Countdown2 is then skipped to the
-        // end, which runs its callback.
         Task task1 = GetCountdownTask(room, countdown1);
 
         await room.StopCountdown(countdown1);

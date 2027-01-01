@@ -2,7 +2,6 @@
 
 using System.Runtime.ExceptionServices;
 using g0v0.Server.Common.Configuration;
-using g0v0.Server.Common.Database.Repository;
 using g0v0.Server.Realtime.Extensions;
 using g0v0.Server.Realtime.Manager;
 using g0v0.Server.Realtime.Objects.Players;
@@ -177,11 +176,8 @@ public class MultiplayerHub(
             throw new InvalidStateException("Can't join a room when already in another room.");
         }
 
-        IRoom room = await roomManager.GetOrLoadRoom(roomId)
-                     ?? throw new InvalidStateException("Room not found.");
-
-        await room.RoomLock.WaitAsync();
-        try
+        _ = await roomManager.GetOrLoadRoom(roomId) ?? throw new InvalidStateException("Room not found.");
+        return await roomManager.WithRoom(roomId, async room =>
         {
             // Join performs password, room-state, capacity and ruleset checks
             // before mutating any room state.
@@ -227,13 +223,9 @@ public class MultiplayerHub(
                 player.State.CurrentRoom = null;
                 ExceptionDispatchInfo.Capture(subscriptionException).Throw();
             }
-        }
-        finally
-        {
-            room.RoomLock.Release();
-        }
 
-        return Snapshot(room);
+            return Snapshot(room);
+        });
     }
 
     /// <inheritdoc />
@@ -246,24 +238,14 @@ public class MultiplayerHub(
             return;
         }
 
-        IRoom? room = roomManager.GetRoom(roomId.Value);
-        if (room == null)
+        if (roomManager.GetRoom(roomId.Value) == null)
         {
             player.State.RoomConnectionId = null;
             player.State.CurrentRoom = null;
             return;
         }
 
-        await room.RoomLock.WaitAsync();
-        try
-        {
-            // Room removal also handles kicks and referee-initiated closes.
-            await room.LeaveRoom(player.PlayerId);
-        }
-        finally
-        {
-            room.RoomLock.Release();
-        }
+        await roomManager.WithRoom(roomId.Value, room => room.LeaveRoom(player.PlayerId));
     }
 
     /// <inheritdoc />
@@ -332,6 +314,7 @@ public class MultiplayerHub(
             // Countdown control is restricted to the host or a referee.
             switch (request)
             {
+                case SetLockStateRequest:
                 case StartMatchCountdownRequest:
                 case StopCountdownRequest:
                     EnsureHostOrReferee(room);
@@ -407,32 +390,8 @@ public class MultiplayerHub(
     }
 
     /// <inheritdoc />
-    public async Task InvitePlayer(int userId)
-    {
-        LazerPlayer player = GetPlayer();
-        long? roomId = player.State.CurrentRoom ?? throw new NotJoinedRoomException();
-        IRoom room = roomManager.GetRoom(roomId.Value)
-                     ?? throw new NotJoinedRoomException();
-
-        await room.RoomLock.WaitAsync();
-        try
-        {
-            RoomJoinResult eligibility = await room.UserCanJoinWithPassword(userId, room.Settings.Password);
-            if (!eligibility.Success)
-            {
-                throw new InvalidStateException(
-                    eligibility.Reason ?? "Player is not eligible to join this room.");
-            }
-
-            await CheckUserToUserPermissionsAsync(player.PlayerId, userId);
-
-            await eventDispatcher.PostUserInvitedAsync(room.RoomId, userId, player.PlayerId, room.Settings.Password);
-        }
-        finally
-        {
-            room.RoomLock.Release();
-        }
-    }
+    public Task InvitePlayer(int userId)
+        => InRoomRoomCommand(room => room.InvitePlayer(userId, GetPlayer().PlayerId));
 
     private Dictionary<string, string> ReadClientRulesetHashes()
     {
@@ -481,19 +440,11 @@ public class MultiplayerHub(
     private async Task InRoomRoomCommand(Func<IRoom, Task> command)
     {
         LazerPlayer player = GetPlayer();
-        long? roomId = player.State.CurrentRoom ?? throw new NotJoinedRoomException();
-        IRoom room = roomManager.GetRoom(roomId.Value)
-                     ?? throw new NotJoinedRoomException();
-
-        await room.RoomLock.WaitAsync();
-        try
-        {
-            await command(room);
-        }
-        finally
-        {
-            room.RoomLock.Release();
-        }
+        long roomId = player.State.CurrentRoom ?? throw new NotJoinedRoomException();
+        await roomManager.WithRoom(roomId, room =>
+            player.State.CurrentRoom == roomId && room.Users.Any(user => user.UserID == player.PlayerId)
+                ? command(room)
+                : throw new NotJoinedRoomException());
     }
 
     private void EnsureHostOrReferee(IRoom room)
@@ -505,54 +456,6 @@ public class MultiplayerHub(
         if (!isHost && !isReferee)
         {
             throw new NotHostException();
-        }
-    }
-
-    /// <summary>
-    /// Checks user-to-user permissions before an invitation, using the
-    /// relationship table for block/friend state and the target user's PM
-    /// preference.
-    /// </summary>
-    /// <param name="invitingUserId">The user sending the invite.</param>
-    /// <param name="targetUserId">The user being invited.</param>
-    /// <returns>A task representing the asynchronous operation.</returns>
-    /// <exception cref="UserBlockedException">Either user has the other blocked.</exception>
-    /// <exception cref="UserBlocksPMsException">The target disallows PMs from non-friends.</exception>
-    private async Task CheckUserToUserPermissionsAsync(int invitingUserId, int targetUserId)
-    {
-        using IServiceScope scope = scopeFactory.CreateScope();
-        IRelationshipRepository? relationshipRepository = scope.ServiceProvider.GetService<IRelationshipRepository>();
-        IUserRepository? userRepository = scope.ServiceProvider.GetService<IUserRepository>();
-
-        // Permission checks are skipped when the repositories are not registered
-        // (e.g. in tests which opt out).
-        if (relationshipRepository == null || userRepository == null)
-        {
-            return;
-        }
-
-        // The inviting user has the target blocked.
-        if (await relationshipRepository.IsBlockedAsync(invitingUserId, targetUserId))
-        {
-            throw new UserBlockedException();
-        }
-
-        // The target has the inviting user blocked.
-        if (await relationshipRepository.IsBlockedAsync(targetUserId, invitingUserId))
-        {
-            throw new UserBlockedException();
-        }
-
-        Common.Database.Models.User? targetUser = await userRepository.GetByIdAsync(targetUserId);
-        if (targetUser == null)
-        {
-            return;
-        }
-
-        // The target disallows unsolicited PMs and the inviter is not their friend.
-        if (targetUser.PmFriendsOnly && !await relationshipRepository.IsFollowingAsync(targetUserId, invitingUserId))
-        {
-            throw new UserBlocksPMsException();
         }
     }
 

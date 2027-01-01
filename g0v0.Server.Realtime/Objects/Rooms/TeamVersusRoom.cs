@@ -27,6 +27,40 @@ public class TeamVersusRoom : StandardRoom
     }
 
     /// <inheritdoc />
+    public override async Task MoveUser(MultiplayerRoomUser user, byte? slot, int? team)
+    {
+        if (team is not { } teamId)
+        {
+            await base.MoveUser(user, slot, team: null);
+            return;
+        }
+
+        if (MatchState is not TeamVersusRoomState teamState)
+        {
+            throw new InvalidStateException("Room is not a team-versus room.");
+        }
+
+        if (teamState.Teams.TrueForAll(t => t.ID != teamId))
+        {
+            throw new InvalidStateException("Attempted to set team out of valid range.");
+        }
+
+        if (user.Role == MultiplayerRoomUserRole.Referee)
+        {
+            throw new InvalidStateException("Referees cannot join teams.");
+        }
+
+        // Validate both parts before applying a combined move.
+        await base.MoveUser(user, slot, team: null);
+        if (user.MatchState is TeamVersusUserState userState)
+        {
+            userState.TeamID = teamId;
+        }
+
+        await Facade.EventDispatcher.PostMatchUserStateChangedAsync(RoomId, user.UserID, user.MatchState);
+    }
+
+    /// <inheritdoc />
     internal override async Task InitializeMatchState()
     {
         MatchState = TeamVersusRoomState.CreateDefault(Settings.MaxParticipants);
@@ -39,7 +73,7 @@ public class TeamVersusRoom : StandardRoom
             await HandleUserJoined(user);
         }
 
-        await Facade.EventDispatcher.PostMatchRoomStateChangedAsync(RoomId, MatchState);
+        await Facade.EventDispatcher.PostMatchRoomStateChangedAsync(this);
     }
 
     /// <inheritdoc />
@@ -72,22 +106,7 @@ public class TeamVersusRoom : StandardRoom
                     throw new InvalidStateException("Teams are currently locked.");
                 }
 
-                if (teamState.Teams.TrueForAll(t => t.ID != changeTeam.TeamID))
-                {
-                    throw new InvalidStateException("Attempted to set team out of valid range.");
-                }
-
-                if (user.Role == MultiplayerRoomUserRole.Referee)
-                {
-                    throw new InvalidStateException("Referees cannot join teams.");
-                }
-
-                if (user.MatchState is TeamVersusUserState userState)
-                {
-                    userState.TeamID = changeTeam.TeamID;
-                }
-
-                await Facade.EventDispatcher.PostMatchUserStateChangedAsync(RoomId, user.UserID, user.MatchState);
+                await MoveUser(user, slot: null, team: changeTeam.TeamID);
                 break;
 
             default:

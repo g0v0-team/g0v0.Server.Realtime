@@ -36,7 +36,7 @@ public class HeadToHeadRoom : StandardRoom
             await HandleUserJoined(user);
         }
 
-        await Facade.EventDispatcher.PostMatchRoomStateChangedAsync(RoomId, MatchState);
+        await Facade.EventDispatcher.PostMatchRoomStateChangedAsync(this);
     }
 
     /// <inheritdoc />
