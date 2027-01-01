@@ -185,14 +185,15 @@ public class MultiplayerEventDispatcher(
     /// </summary>
     /// <param name="roomId">The room ID.</param>
     /// <param name="userId">The user ID.</param>
+    /// <param name="previousState">The state before this transition.</param>
     /// <param name="newUserState">The new user state.</param>
     /// <returns>A task representing the asynchronous operation.</returns>
-    public async Task PostUserStateChangedAsync(long roomId, int userId, MultiplayerUserState newUserState)
+    public async Task PostUserStateChangedAsync(long roomId, int userId, MultiplayerUserState previousState, MultiplayerUserState newUserState)
     {
         logger.LogDebug("User {UserId} in room {RoomId} changed state to {State}.", userId, roomId, newUserState);
         await hubContext.Clients.Group(GetGroupId(roomId)).UserStateChanged(userId, newUserState);
 
-        if (newUserState.ToMatchUserStatus() is { } status)
+        if (newUserState.ToMatchUserStatus() is { } status && status != previousState.ToMatchUserStatus())
         {
             await PostToRefereeGroupAsync(roomId, referees => referees.UserStatusChanged(new UserStatusChangedEvent
             {

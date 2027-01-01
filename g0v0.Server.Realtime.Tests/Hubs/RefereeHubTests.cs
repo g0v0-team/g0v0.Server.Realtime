@@ -1,5 +1,6 @@
 // Copyright (c) GooGuTeam. License under MIT License. See LICENSE in the project root for license information.
 
+using System.Collections.Concurrent;
 using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Security.Claims;
@@ -298,6 +299,40 @@ public class RefereeHubTests
         await kicked.Task.WaitAsync(TimeSpan.FromSeconds(5));
         await host.InvokeAsync("CloseRoom", id);
         await host.InvokeAsync("CloseRoom", otherId);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task LoadingReportsReadyOnceAndMatchesTheRoomSnapshot(bool readyBeforeStart)
+    {
+        await using HubConnection host = await Connect(1);
+        await using HubConnection player = await Connect(2, "/signalr/multiplayer");
+        JsonElement room = await MakeRoom(host);
+        long id = room.GetProperty("room_id").GetInt64();
+        await player.InvokeAsync<MultiplayerRoom>("JoinRoomWithPassword", id, room.GetProperty("password").GetString());
+        await player.InvokeAsync("ChangeBeatmapAvailability", BeatmapAvailability.LocallyAvailable());
+
+        ConcurrentQueue<string> statuses = new();
+        host.On<JsonElement>("UserStatusChanged", info => statuses.Enqueue(info.GetProperty("status").GetString()!));
+        Task<JsonElement> started = Next(host, "MatchStarted");
+        Task<JsonElement> completed = Next(host, "MatchCompleted");
+        if (readyBeforeStart)
+        {
+            await player.InvokeAsync("ChangeState", MultiplayerUserState.Ready);
+        }
+
+        await host.InvokeAsync("StartMatch", id, new { });
+        await started;
+        JsonElement snapshot = await host.InvokeAsync<JsonElement>("JoinRoom", id);
+        Assert.That(snapshot.GetProperty("players")[0].GetProperty("status").GetString(), Is.EqualTo("ready"));
+        Assert.That(statuses, Is.EqualTo<string[]>(["ready"]));
+
+        await player.InvokeAsync("ChangeState", MultiplayerUserState.Loaded);
+        await player.InvokeAsync("ChangeState", MultiplayerUserState.ReadyForGameplay);
+        await player.InvokeAsync("ChangeState", MultiplayerUserState.FinishedPlay);
+        await completed;
+        Assert.That(statuses, Is.EqualTo<string[]>(["ready", "playing", "finished_play"]));
+        await host.InvokeAsync("CloseRoom", id);
     }
 
     [Test]

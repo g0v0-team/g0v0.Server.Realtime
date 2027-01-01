@@ -10,9 +10,10 @@ internal static class MatchUserStatusExtensions
     internal static MatchUserStatus? ToMatchUserStatus(this MultiplayerUserState state) => state switch
     {
         MultiplayerUserState.Idle => MatchUserStatus.Idle,
-        MultiplayerUserState.Ready => MatchUserStatus.Ready,
+        MultiplayerUserState.Ready or MultiplayerUserState.WaitingForLoad
+            or MultiplayerUserState.Loaded or MultiplayerUserState.ReadyForGameplay => MatchUserStatus.Ready,
         MultiplayerUserState.Playing => MatchUserStatus.Playing,
-        MultiplayerUserState.FinishedPlay => MatchUserStatus.FinishedPlay,
+        MultiplayerUserState.FinishedPlay or MultiplayerUserState.Results => MatchUserStatus.FinishedPlay,
         MultiplayerUserState.Spectating => MatchUserStatus.Spectating,
         _ => null,
     };

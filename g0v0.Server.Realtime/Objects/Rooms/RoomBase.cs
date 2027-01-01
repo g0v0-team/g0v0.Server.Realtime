@@ -1832,8 +1832,9 @@ public abstract class RoomBase : IRoom
     /// <returns>A task representing the asynchronous operation.</returns>
     protected async Task ChangeAndBroadcastUserState(MultiplayerRoomUser user, MultiplayerUserState state)
     {
+        MultiplayerUserState previousState = user.State;
         user.State = state;
-        await Facade.EventDispatcher.PostUserStateChangedAsync(RoomId, user.UserID, user.State);
+        await Facade.EventDispatcher.PostUserStateChangedAsync(RoomId, user.UserID, previousState, state);
         await HandleUserStateChanged(user);
     }
 

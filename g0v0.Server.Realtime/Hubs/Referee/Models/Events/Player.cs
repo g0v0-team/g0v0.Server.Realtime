@@ -20,12 +20,7 @@ public class Player
 
         UserId = user.UserID;
 
-        Status = user.State switch
-        {
-            MultiplayerUserState.WaitingForLoad or MultiplayerUserState.Loaded or MultiplayerUserState.ReadyForGameplay => MatchUserStatus.Ready,
-            MultiplayerUserState.Results => MatchUserStatus.FinishedPlay,
-            _ => user.State.ToMatchUserStatus() ?? MatchUserStatus.Idle,
-        };
+        Status = user.State.ToMatchUserStatus() ?? MatchUserStatus.Idle;
 
         Style = new Style
         {
