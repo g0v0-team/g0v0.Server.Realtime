@@ -7,6 +7,7 @@ using g0v0.Server.Common.Database.Repository;
 using g0v0.Server.Common.Fetching;
 using g0v0.Server.Realtime.Extensions;
 using g0v0.Server.Realtime.Objects.Rooms;
+using g0v0.Server.Realtime.Services;
 using osu.Game.Online.Multiplayer;
 using OsuMatchType = osu.Game.Online.Rooms.MatchType;
 
@@ -79,7 +80,7 @@ public class RoomManager(
     {
         IRoom created = await PrepareRoom(room, hostUserId, tournamentMode);
         AddRoom(created);
-        LogRoomCreated(created, hostUserId);
+        await LogRoomCreatedAsync(created, hostUserId);
         return created;
     }
 
@@ -229,7 +230,7 @@ public class RoomManager(
             AddRoom(created);
         }
 
-        LogRoomCreated(created, hostUserId);
+        await LogRoomCreatedAsync(created, hostUserId);
         return created;
     }
 
@@ -264,8 +265,9 @@ public class RoomManager(
         }
     }
 
-    private void LogRoomCreated(IRoom room, int hostUserId)
+    private async Task LogRoomCreatedAsync(IRoom room, int hostUserId)
     {
+        await MultiplayerRoomEventLogger.RoomCreatedAsync(scopeFactory, logger, room.RoomId, hostUserId);
         logger.LogInformation(
             "Created room {RoomId} of type {MatchType} hosted by {HostUserId}.",
             room.RoomId,

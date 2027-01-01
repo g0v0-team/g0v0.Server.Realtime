@@ -44,7 +44,7 @@ public class MultiplayerCommandsTests : MultiplayerTestBase
     public void SetUpCommands()
     {
         _beatmaps = new FakeBeatmapRepository();
-        FakeMultiplayerScopeFactory scopeFactory = new(RoomRepository, _beatmaps, RelationshipRepository, UserRepository, ChatRepository);
+        FakeMultiplayerScopeFactory scopeFactory = new(RoomRepository, _beatmaps, RelationshipRepository, UserRepository, ChatRepository, MultiplayerEventRepository);
         _commands = new MultiplayerCommands(scopeFactory, RoomManager, RulesetManager);
         UserRepository!.AddUser(new User { Id = UserId, Username = "Host" });
         UserRepository.AddUser(new User { Id = UserId2, Username = "Guest" });
@@ -57,6 +57,7 @@ public class MultiplayerCommandsTests : MultiplayerTestBase
 
         Assert.That(reply, Does.Contain("!mp make"));
         Assert.That(reply, Does.Contain("!mp listrefs"));
+        Assert.That(reply, Does.Contain("!mp link"));
         Assert.That(reply, Does.Contain("!mp aborttimer"));
         Assert.That(reply, Does.Contain("!mp abortstart"));
     }
@@ -457,6 +458,16 @@ public class MultiplayerCommandsTests : MultiplayerTestBase
         Assert.That(created.Settings.Name, Is.EqualTo("Grand Finals"));
         Assert.That(created.HostUserId, Is.EqualTo(UserId));
         Assert.That(created.ChannelId, Is.GreaterThan(0));
+    }
+
+    [Test]
+    public async Task Link_ReturnsMatchHistoryUrl()
+    {
+        IRoom room = await CreateRoomWithGuestAsync();
+
+        string? reply = await RunAsync(room, UserId2, "link");
+
+        Assert.That(reply, Is.EqualTo($"Match history: http://localhost:8000/multiplayer/rooms/{room.RoomId}/events"));
     }
 
     private async Task<IRoom> CreateTournamentRoomAsync()
