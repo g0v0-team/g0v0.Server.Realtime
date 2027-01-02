@@ -12,6 +12,7 @@ using g0v0.Server.Common.Communication;
 using g0v0.Server.Common.Database.Models;
 using g0v0.Server.Common.Database.Repository;
 using g0v0.Server.Common.Fetching;
+using g0v0.Server.Common.Multiplayer;
 using g0v0.Server.Realtime.Extensions;
 using g0v0.Server.Realtime.Services;
 using osu.Game.Online;

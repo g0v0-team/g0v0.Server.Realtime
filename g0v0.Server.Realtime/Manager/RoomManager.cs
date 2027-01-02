@@ -6,11 +6,11 @@ using g0v0.Server.Common.Configuration;
 using g0v0.Server.Common.Database.Models;
 using g0v0.Server.Common.Database.Repository;
 using g0v0.Server.Common.Fetching;
+using g0v0.Server.Common.Multiplayer;
 using g0v0.Server.Realtime.Extensions;
 using g0v0.Server.Realtime.Notifications;
 using g0v0.Server.Realtime.Notifications.Bot;
 using g0v0.Server.Realtime.Objects.Rooms;
-using g0v0.Server.Realtime.Services;
 using osu.Game.Online.Multiplayer;
 using OsuMatchType = osu.Game.Online.Rooms.MatchType;
 
