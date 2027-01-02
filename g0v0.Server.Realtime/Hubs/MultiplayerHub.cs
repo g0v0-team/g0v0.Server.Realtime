@@ -13,8 +13,12 @@ using Newtonsoft.Json;
 using osu.Game.Online;
 using osu.Game.Online.API;
 using osu.Game.Online.Matchmaking;
+using osu.Game.Online.Matchmaking.Requests;
+using osu.Game.Online.Matchmaking.Responses;
 using osu.Game.Online.Multiplayer;
 using osu.Game.Online.Multiplayer.Countdown;
+using osu.Game.Online.Multiplayer.MatchTypes.RankedPlay;
+using osu.Game.Online.RankedPlay;
 using osu.Game.Online.Rooms;
 
 namespace g0v0.Server.Realtime.Hubs;
@@ -33,7 +37,7 @@ public class MultiplayerHub(
     RoomManager roomManager,
     MultiplayerEventDispatcher eventDispatcher,
     IServiceScopeFactory scopeFactory)
-    : LazerRealtimeHub<IMultiplayerClient>(playerManager), IMultiplayerServer
+    : LazerRealtimeHub<IMultiplayerClient>(playerManager), IMultiplayerServer, IMatchmakingServer, IRankedPlayServer
 {
     /// <inheritdoc />
     public override async Task OnConnectedAsync()
@@ -84,6 +88,51 @@ public class MultiplayerHub(
     /// <returns>An empty pool array because matchmaking is not available.</returns>
     public Task<MatchmakingPool[]> GetMatchmakingPoolsOfType(MatchmakingPoolType type)
         => Task.FromResult(Array.Empty<MatchmakingPool>());
+
+    /// <inheritdoc />
+    public Task<MatchmakingJoinLobbyResponse> MatchmakingJoinLobbyWithParams(MatchmakingJoinLobbyRequest request)
+        => throw MatchmakingNotSupported();
+
+    /// <inheritdoc />
+    public Task MatchmakingLeaveLobby() => throw MatchmakingNotSupported();
+
+    /// <inheritdoc />
+    public Task MatchmakingJoinQueue(int poolId) => throw MatchmakingNotSupported();
+
+    /// <inheritdoc />
+    public Task MatchmakingLeaveQueue() => throw MatchmakingNotSupported();
+
+    /// <inheritdoc />
+    public Task MatchmakingAcceptInvitation() => throw MatchmakingNotSupported();
+
+    /// <inheritdoc />
+    public Task<MatchmakingIssueDuelResponse> MatchmakingIssueDuel(MatchmakingIssueDuelRequest request)
+        => throw MatchmakingNotSupported();
+
+    /// <inheritdoc />
+    public Task<MatchmakingAcceptDuelResponse> MatchmakingAcceptDuel(MatchmakingAcceptDuelRequest request)
+        => throw MatchmakingNotSupported();
+
+    /// <inheritdoc />
+    public Task MatchmakingDeclineInvitation() => throw MatchmakingNotSupported();
+
+    /// <inheritdoc />
+    public Task MatchmakingToggleSelection(long playlistItemId) => throw MatchmakingNotSupported();
+
+    /// <inheritdoc />
+    public Task MatchmakingSkipToNextStage() => throw MatchmakingNotSupported();
+
+    /// <inheritdoc />
+    public Task DiscardCards(RankedPlayCardItem[] cards) => throw RankedPlayNotSupported();
+
+    /// <inheritdoc />
+    public Task PlayCard(RankedPlayCardItem card) => throw RankedPlayNotSupported();
+
+    private static NotSupportedException MatchmakingNotSupported() =>
+        new("Matchmaking is not implemented by the realtime server.");
+
+    private static NotSupportedException RankedPlayNotSupported() =>
+        new("Ranked play is not implemented by the realtime server.");
 
     /// <inheritdoc />
     public async Task<MultiplayerRoom> CreateRoom(MultiplayerRoom room)
