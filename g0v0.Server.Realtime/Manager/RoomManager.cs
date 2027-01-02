@@ -29,6 +29,16 @@ public class RoomManager(
     private readonly Lock _creationLock = new();
 
     /// <summary>
+    /// Gets or sets the callback invoked after a room is registered or reloaded.
+    /// </summary>
+    /// <remarks>
+    /// The callback is awaited before the room is returned to its creator, so
+    /// server-wide room state (such as a scheduled shutdown countdown) is part
+    /// of the initial room snapshot.
+    /// </remarks>
+    public Func<IRoom, Task>? RoomAdded { get; set; }
+
+    /// <summary>
     /// Gets the room with the given ID.
     /// </summary>
     /// <param name="roomId">The room ID.</param>
@@ -83,6 +93,7 @@ public class RoomManager(
     {
         IRoom created = await PrepareRoom(room, hostUserId, tournamentMode);
         AddRoom(created);
+        await NotifyRoomAddedAsync(created).ConfigureAwait(false);
         await LogRoomCreatedAsync(created, hostUserId);
         return created;
     }
@@ -133,6 +144,7 @@ public class RoomManager(
         }
 
         AddRoom(roomInstance);
+        await NotifyRoomAddedAsync(roomInstance).ConfigureAwait(false);
         logger.LogInformation("Loaded room {RoomId} from database.", roomInstance.RoomId);
 
         return roomInstance;
@@ -248,6 +260,7 @@ public class RoomManager(
             AddRoom(created);
         }
 
+        await NotifyRoomAddedAsync(created).ConfigureAwait(false);
         await LogRoomCreatedAsync(created, hostUserId);
         return created;
     }
@@ -413,9 +426,18 @@ public class RoomManager(
         oldRoom.OnDisbanded = null;
         oldRoom.OnMatchTypeChanged = null;
         AddRoom(newInstance);
+        await NotifyRoomAddedAsync(newInstance).ConfigureAwait(false);
 
         logger.LogInformation("Room {RoomId} changed match type to {MatchType}.", roomId, newType);
         return newInstance;
+    }
+
+    private async Task NotifyRoomAddedAsync(IRoom room)
+    {
+        if (RoomAdded is { } handler)
+        {
+            await handler(room).ConfigureAwait(false);
+        }
     }
 
     /// <summary>
