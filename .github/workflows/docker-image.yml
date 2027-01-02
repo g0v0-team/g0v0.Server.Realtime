@@ -23,6 +23,10 @@ env:
   IMAGE_NAME: ${{ github.repository }}
   REPO_OWNER: g0v0-team
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' && github.ref_type == 'branch' }}
+
 jobs:
   build:
     runs-on: ubuntu-latest
