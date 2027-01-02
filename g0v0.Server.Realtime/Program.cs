@@ -115,6 +115,7 @@ public static class Program
         builder.Services.AddSingleton<ScoreBuffer>();
         builder.Services.AddSingleton<ScoreUploader>();
         builder.Services.AddSingleton<ScoreProcessedNotificationService>();
+        builder.Services.AddSingleton<ServerMaintenanceService>();
         builder.Services.AddSingleton<MultiplayerRoomMetadataService>();
         builder.Services.AddSingleton<MultiplayerEventDispatcher>();
         builder.Services.AddSingleton<INotificationServer, NotificationServer>();
@@ -193,6 +194,10 @@ public static class Program
 
         // Room watchers need score notices even before any spectator connects.
         _ = app.Services.GetRequiredService<ScoreProcessedNotificationService>();
+
+        // Constructing the service registers the "server_maintenance" IPC notice
+        // handler and the new-room countdown hook.
+        _ = app.Services.GetRequiredService<ServerMaintenanceService>();
 
         if (app.Environment.IsDevelopment())
         {
