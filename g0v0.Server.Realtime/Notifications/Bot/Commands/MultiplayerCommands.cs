@@ -1011,8 +1011,7 @@ public sealed class MultiplayerCommands(
     {
         using IServiceScope scope = ScopeFactory.CreateScope();
         GeneralConfig generalConfig = scope.ServiceProvider.GetService<ConfigManager>()?.Get<GeneralConfig>() ?? new GeneralConfig();
-        string roomId = room.RoomId.ToString(CultureInfo.InvariantCulture);
-        return $"Match history: {generalConfig.WebUrl}multiplayer/rooms/{roomId}/events";
+        return RoomLinks.MatchHistoryMessage(room.RoomId, generalConfig);
     }
 
     /// <summary>

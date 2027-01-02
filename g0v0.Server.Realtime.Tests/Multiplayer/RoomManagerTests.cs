@@ -1,7 +1,10 @@
 // Copyright (c) GooGuTeam. License under MIT License. See LICENSE in the project root for license information.
 
 using g0v0.Server.Common.Communication;
+using g0v0.Server.Common.Database.Models;
 using g0v0.Server.Realtime.Manager;
+using g0v0.Server.Realtime.Notifications;
+using g0v0.Server.Realtime.Notifications.Bot;
 using g0v0.Server.Realtime.Objects.Rooms;
 using Microsoft.Extensions.Logging;
 using Moq;
@@ -29,6 +32,64 @@ public class RoomManagerTests : MultiplayerTestBase
         Assert.That(RoomRepository.Rooms.Single().Source, Is.EqualTo(ServerIdentify.Realtime));
         Assert.That(RoomManager.GetRoom(room.RoomId), Is.SameAs(room));
         Assert.That(RoomManager.GetAllRooms().ToArray(), Has.Length.EqualTo(1));
+    }
+
+    [Test]
+    public async Task CreateRoom_AnnouncesMatchHistoryLinkInRoomChannel()
+    {
+        Mock<INotificationServer> notificationServer = CreateNotificationServer();
+        RoomFacade.NotificationServer = notificationServer.Object;
+
+        IRoom room = await RoomManager.CreateRoom(CreateRoomRequest(), UserId);
+
+        string expected = $"Match history: http://localhost:8000/multiplayer/rooms/{room.RoomId}/events";
+        notificationServer.Verify(
+            server => server.SendMessage(room.ChannelId, IBanchoBot.BanchoBotId, expected, false, null),
+            Times.Once);
+    }
+
+    [Test]
+    public async Task CreateTournamentRoom_AnnouncesMatchHistoryLinkInRoomChannel()
+    {
+        Mock<INotificationServer> notificationServer = CreateNotificationServer();
+        RoomFacade.NotificationServer = notificationServer.Object;
+
+        IRoom room = await RoomManager.CreateTournamentRoom(CreateRoomRequest(), UserId);
+
+        string expected = $"Match history: http://localhost:8000/multiplayer/rooms/{room.RoomId}/events";
+        notificationServer.Verify(
+            server => server.SendMessage(room.ChannelId, IBanchoBot.BanchoBotId, expected, false, null),
+            Times.Once);
+    }
+
+    [TestCase(OsuMatchType.HeadToHead)]
+    [TestCase(OsuMatchType.TeamVersus)]
+    public void ShouldAnnounceRoomLink_AllowsStandardRealtimeRooms(OsuMatchType matchType)
+    {
+        Assert.That(
+            RoomManager.ShouldAnnounceRoomLink(new Common.Database.Models.Room { Category = G0V0RoomCategory.Realtime }, matchType),
+            Is.True);
+    }
+
+    [TestCase(G0V0RoomCategory.Normal)]
+    [TestCase(G0V0RoomCategory.Spotlight)]
+    [TestCase(G0V0RoomCategory.FeaturedArtist)]
+    [TestCase(G0V0RoomCategory.DailyChallenge)]
+    public void ShouldAnnounceRoomLink_RejectsSpecialRoomCategories(G0V0RoomCategory category)
+    {
+        Assert.That(
+            RoomManager.ShouldAnnounceRoomLink(new Common.Database.Models.Room { Category = category }, OsuMatchType.HeadToHead),
+            Is.False);
+    }
+
+    [TestCase(OsuMatchType.Playlists)]
+    [TestCase(OsuMatchType.Matchmaking)]
+    [TestCase(OsuMatchType.RankedPlay)]
+    public void ShouldAnnounceRoomLink_RejectsSpecialMatchTypes(OsuMatchType matchType)
+    {
+        Assert.That(
+            RoomManager.ShouldAnnounceRoomLink(new Common.Database.Models.Room { Category = G0V0RoomCategory.Realtime }, matchType),
+            Is.False);
     }
 
     [TestCase(OsuMatchType.Playlists)]
@@ -282,6 +343,14 @@ public class RoomManagerTests : MultiplayerTestBase
         RoomManager.RemoveRoom(roomId);
 
         Assert.That(RoomManager.GetRoom(roomId), Is.Null);
+    }
+
+    private static Mock<INotificationServer> CreateNotificationServer()
+    {
+        Mock<INotificationServer> notificationServer = new();
+        notificationServer.Setup(server => server.SendMessage(It.IsAny<int>(), IBanchoBot.BanchoBotId, It.IsAny<string>(), false, null))
+            .ReturnsAsync(new ChatMessage());
+        return notificationServer;
     }
 
     private static MultiplayerRoom CreateRoomRequest() => new(0)

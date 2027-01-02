@@ -2,10 +2,13 @@
 
 using System.Collections.Concurrent;
 using g0v0.Server.Common.Communication;
+using g0v0.Server.Common.Configuration;
 using g0v0.Server.Common.Database.Models;
 using g0v0.Server.Common.Database.Repository;
 using g0v0.Server.Common.Fetching;
 using g0v0.Server.Realtime.Extensions;
+using g0v0.Server.Realtime.Notifications;
+using g0v0.Server.Realtime.Notifications.Bot;
 using g0v0.Server.Realtime.Objects.Rooms;
 using g0v0.Server.Realtime.Services;
 using osu.Game.Online.Multiplayer;
@@ -154,6 +157,18 @@ public class RoomManager(
     /// <returns>All currently active rooms.</returns>
     public IEnumerable<IRoom> GetAllRooms() => _rooms.Values.ToArray();
 
+    /// <summary>
+    /// Determines whether a room should receive the automatic match history link announcement.
+    /// </summary>
+    /// <param name="room">The persisted room.</param>
+    /// <param name="matchType">The room's match type.</param>
+    /// <returns><see langword="true"/> only for regular realtime multiplayer rooms.</returns>
+    internal static bool ShouldAnnounceRoomLink(Room room, OsuMatchType matchType)
+    {
+        return room.Category == G0V0RoomCategory.Realtime
+               && matchType is OsuMatchType.HeadToHead or OsuMatchType.TeamVersus;
+    }
+
     internal Task WithRoom(long roomId, Func<IRoom, Task> action)
         => WithRoom(roomId, async room =>
         {
@@ -169,6 +184,7 @@ public class RoomManager(
         {
             IRoom room = GetRoom(roomId) ?? throw new InvalidStateException("Room not found.");
             await room.RoomLock.WaitAsync();
+
             try
             {
                 if (GetRoom(roomId) == room)
@@ -200,6 +216,7 @@ public class RoomManager(
         {
             int limit = (roomFacade.ConfigManager?.Get<RealtimeConfig>() ?? new RealtimeConfig()).MaxActiveTournamentRooms;
             int pending = _pendingTournaments.GetValueOrDefault(hostUserId);
+
             if (pending + _rooms.Values.Count(r => r.TournamentMode && r.HostUserId == hostUserId) >= limit)
             {
                 throw new InvalidStateException("You've reached the maximum active tournament rooms limit.");
@@ -209,6 +226,7 @@ public class RoomManager(
         }
 
         IRoom created;
+
         try
         {
             created = await PrepareRoom(room, hostUserId, tournamentMode: true);
@@ -238,12 +256,14 @@ public class RoomManager(
     {
         using IServiceScope scope = (lookupScope ?? scopeFactory).CreateScope();
         IBeatmapRepository? repository = scope.ServiceProvider.GetService<IBeatmapRepository>();
+
         if (repository == null || beatmapId <= 0)
         {
             return null;
         }
 
         IFetcher? fetcher = scope.ServiceProvider.GetService<IFetcher>();
+
         try
         {
             return fetcher == null
@@ -302,6 +322,7 @@ public class RoomManager(
         Room dbRoom = await roomRepository.CreateRoom(room, hostUserId, ServerIdentify.Realtime, G0V0RoomCategory.Realtime, tournamentMode);
 
         IRoom roomInstance;
+
         try
         {
             roomInstance = CreateRoomInstance(dbRoom, room.Settings.MatchType);
@@ -323,7 +344,40 @@ public class RoomManager(
             await roomInstance.Referees.Grant(hostUserId, notify: false);
         }
 
+        if (ShouldAnnounceRoomLink(dbRoom, room.Settings.MatchType))
+        {
+            await AnnounceRoomLinkAsync(roomInstance, scope.ServiceProvider).ConfigureAwait(false);
+        }
+
         return roomInstance;
+    }
+
+    /// <summary>
+    /// Posts the match history link into the room channel as a BanchoBot message.
+    /// </summary>
+    /// <param name="room">The created room.</param>
+    /// <param name="services">The service provider used to resolve configuration.</param>
+    /// <returns>A task representing the announcement attempt.</returns>
+    private async Task AnnounceRoomLinkAsync(IRoom room, IServiceProvider services)
+    {
+        INotificationServer? notificationServer = roomFacade.NotificationServer;
+
+        if (notificationServer == null || room.ChannelId <= 0)
+        {
+            return;
+        }
+
+        GeneralConfig generalConfig = services.GetService<ConfigManager>()?.TryGet<GeneralConfig>() ?? new GeneralConfig();
+        string message = RoomLinks.MatchHistoryMessage(room.RoomId, generalConfig);
+
+        try
+        {
+            await notificationServer.SendMessage(room.ChannelId, IBanchoBot.BanchoBotId, message, isAction: false).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            logger.LogWarning(exception, "Could not announce the match history link for room {RoomId}.", room.RoomId);
+        }
     }
 
     private async Task<IRoom> ChangeMatchTypeLocked(RoomBase oldRoom, OsuMatchType newType)
@@ -398,6 +452,7 @@ public class RoomManager(
         IChatRepository chatRepository = scope.ServiceProvider.GetRequiredService<IChatRepository>();
 
         ChatChannel channel = await chatRepository.GetOrCreateMultiplayerChannelAsync(dbRoom.Id);
+
         if (dbRoom.ChannelId == channel.ChannelId)
         {
             return channel.ChannelId;
